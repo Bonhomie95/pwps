@@ -4,9 +4,15 @@ import Footer from './Footer'
 
 export default function PublicLayout() {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
+    <div className="flex min-h-screen flex-col">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[999] focus:rounded-sm focus:bg-gold focus:px-4 focus:py-2 focus:text-ink"
+      >
+        Skip to content
+      </a>
       <Navbar />
-      <main style={{ flex: 1 }}>
+      <main id="main" className="flex-1">
         <Outlet />
       </main>
       <Footer />

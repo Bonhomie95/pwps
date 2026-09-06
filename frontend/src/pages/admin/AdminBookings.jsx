@@ -1,90 +1,185 @@
 // src/pages/admin/AdminBookings.jsx
 import { useState } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { format } from 'date-fns'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
-import { bookingAPI } from '../../lib/api'
-import { ChevronDown } from 'lucide-react'
+import { CalendarDays } from 'lucide-react'
+import { apiErrorMessage, bookingAPI } from '../../lib/api'
+import { formatBookingDate, naira } from '../../lib/format'
+import PageMeta from '../../components/ui/PageMeta'
+import { PageLoader } from '../../components/ui/Spinner'
+import EmptyState from '../../components/ui/EmptyState'
 
 const STATUS_OPTIONS = ['CONFIRMED', 'COMPLETED', 'NO_SHOW', 'CANCELLED']
-const statusColor = { CONFIRMED: 'badge-green', COMPLETED: 'badge-gold', NO_SHOW: 'badge-grey', CANCELLED: 'badge-red' }
+const STATUS_BADGE = {
+  CONFIRMED: 'badge-green',
+  COMPLETED: 'badge-gold',
+  NO_SHOW: 'badge-grey',
+  CANCELLED: 'badge-red',
+}
+const COLUMNS = ['Ref', 'Client', 'Phone', 'Service', 'Date', 'Time', 'Price', 'Status', 'Change']
+
+const label = (status) => status.replace('_', ' ').toLowerCase()
 
 export default function AdminBookings() {
-  const [filter, setFilter] = useState('')
+  const [status, setStatus] = useState('')
   const [page, setPage] = useState(1)
-  const qc = useQueryClient()
+  const queryClient = useQueryClient()
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['admin-bookings', filter, page],
-    queryFn: () => bookingAPI.adminGetAll({ status: filter || undefined, page, limit: 20 }).then(r => r.data),
+  const { data, isPending } = useQuery({
+    queryKey: ['admin-bookings', status, page],
+    queryFn: () => bookingAPI.adminGetAll({ status: status || undefined, page, limit: 20 }),
+    placeholderData: keepPreviousData,
   })
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, status }) => bookingAPI.adminUpdate(id, { status }).then(r => r.data),
-    onSuccess: () => { qc.invalidateQueries(['admin-bookings']); toast.success('Status updated') },
-    onError: () => toast.error('Update failed'),
+    mutationFn: ({ id, status: next }) => bookingAPI.adminUpdate(id, { status: next }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-bookings'] })
+      queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] })
+      toast.success('Status updated')
+    },
+    onError: (error) => toast.error(apiErrorMessage(error, 'Update failed')),
   })
 
-  const bookings = data?.bookings || []
+  const bookings = data?.bookings ?? []
+  const totalPages = data?.totalPages ?? 1
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 32 }}>
-        <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 32 }}>Bookings</h1>
-        <div style={{ display: 'flex', gap: 12 }}>
-          {['', ...STATUS_OPTIONS].map(s => (
-            <button key={s} onClick={() => { setFilter(s); setPage(1) }}
-              style={{ padding: '8px 16px', borderRadius: 4, fontSize: 12, border: '1px solid', borderColor: filter === s ? 'var(--gold)' : 'var(--black-5)', background: filter === s ? 'var(--gold-muted)' : 'transparent', color: filter === s ? 'var(--gold)' : 'var(--grey-light)', cursor: 'pointer' }}>
-              {s || 'All'}
-            </button>
-          ))}
-        </div>
-      </div>
+      <PageMeta title="Bookings — Admin" />
 
-      {isLoading ? <div style={{ display: 'flex', justifyContent: 'center', padding: 60 }}><div className="spinner" /></div> : (
-        <div style={{ background: 'var(--black-2)', border: '1px solid var(--black-5)', borderRadius: 8, overflow: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 800 }}>
+      <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="font-display text-3xl">Bookings</h1>
+          {data?.total != null && (
+            <p className="mt-1 text-[13px] text-subtle">{data.total} total</p>
+          )}
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {['', ...STATUS_OPTIONS].map((option) => {
+            const isActive = status === option
+            return (
+              <button
+                key={option || 'all'}
+                type="button"
+                onClick={() => {
+                  setStatus(option)
+                  setPage(1)
+                }}
+                aria-pressed={isActive}
+                className={`rounded-sm border px-4 py-2 text-xs capitalize transition-colors ${
+                  isActive
+                    ? 'border-gold bg-gold/15 text-gold'
+                    : 'border-line text-subtle hover:border-line-strong hover:text-cream'
+                }`}
+              >
+                {option ? label(option) : 'All'}
+              </button>
+            )
+          })}
+        </div>
+      </header>
+
+      {isPending ? (
+        <PageLoader label="Loading bookings…" />
+      ) : bookings.length === 0 ? (
+        <EmptyState
+          icon={CalendarDays}
+          title="No bookings found"
+          description={status ? `Nothing with the status "${label(status)}".` : 'New bookings will appear here.'}
+        />
+      ) : (
+        <div className="panel overflow-x-auto">
+          <table className="w-full min-w-[56rem] border-collapse">
             <thead>
-              <tr style={{ borderBottom: '1px solid var(--black-5)' }}>
-                {['Ref', 'Client', 'Phone', 'Service', 'Date', 'Time', 'Price', 'Status', 'Action'].map(h => (
-                  <th key={h} style={{ padding: '12px 16px', textAlign: 'left', fontSize: 11, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--grey-mid)', whiteSpace: 'nowrap' }}>{h}</th>
+              <tr className="border-b border-line">
+                {COLUMNS.map((heading) => (
+                  <th
+                    key={heading}
+                    scope="col"
+                    className="whitespace-nowrap px-4 py-3 text-left text-[11px] uppercase tracking-[0.08em] text-muted"
+                  >
+                    {heading}
+                  </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {bookings.map(b => (
-                <tr key={b.id} style={{ borderBottom: '1px solid var(--black-5)' }}>
-                  <td style={{ padding: '12px 16px', fontSize: 13, color: 'var(--gold)', fontWeight: 500 }}>{b.bookingRef}</td>
-                  <td style={{ padding: '12px 16px', fontSize: 13 }}>{b.guestFirstName} {b.guestLastName}</td>
-                  <td style={{ padding: '12px 16px', fontSize: 13, color: 'var(--grey-light)' }}>{b.guestPhone}</td>
-                  <td style={{ padding: '12px 16px', fontSize: 13, color: 'var(--grey-light)', maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.service?.name}</td>
-                  <td style={{ padding: '12px 16px', fontSize: 13, whiteSpace: 'nowrap' }}>{format(new Date(b.scheduledDate), 'MMM d, yyyy')}</td>
-                  <td style={{ padding: '12px 16px', fontSize: 13, color: 'var(--grey-light)' }}>{b.startTime}–{b.endTime}</td>
-                  <td style={{ padding: '12px 16px', fontSize: 13, color: 'var(--gold)' }}>₦{Number(b.totalPrice).toLocaleString()}</td>
-                  <td style={{ padding: '12px 16px' }}><span className={`badge ${statusColor[b.status]}`}>{b.status}</span></td>
-                  <td style={{ padding: '12px 16px' }}>
-                    <select value={b.status} onChange={e => updateMutation.mutate({ id: b.id, status: e.target.value })}
-                      style={{ background: 'var(--black-4)', border: '1px solid var(--black-5)', color: 'var(--white)', borderRadius: 4, padding: '6px 10px', fontSize: 12, cursor: 'pointer' }}>
-                      {STATUS_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
+              {bookings.map((booking) => (
+                <tr key={booking.id} className="border-b border-line last:border-0">
+                  <td className="px-4 py-3 text-[13px] font-medium text-gold">{booking.bookingRef}</td>
+                  <td className="px-4 py-3 text-[13px]">
+                    {booking.guestFirstName} {booking.guestLastName}
+                  </td>
+                  <td className="px-4 py-3 text-[13px] text-subtle">
+                    <a href={`tel:${booking.guestPhone}`} className="hover:text-cream">
+                      {booking.guestPhone}
+                    </a>
+                  </td>
+                  <td className="max-w-40 truncate px-4 py-3 text-[13px] text-subtle">
+                    {booking.service?.name}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3 text-[13px]">
+                    {formatBookingDate(booking.scheduledDate, 'MMM d, yyyy')}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3 text-[13px] text-subtle">
+                    {booking.startTime}–{booking.endTime}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3 text-[13px] text-gold">
+                    {naira(booking.totalPrice)}
+                  </td>
+                  <td className="px-4 py-3">
+                    <span className={`badge ${STATUS_BADGE[booking.status] ?? 'badge-grey'}`}>
+                      {label(booking.status)}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3">
+                    <select
+                      value={booking.status}
+                      aria-label={`Change status for booking ${booking.bookingRef}`}
+                      disabled={updateMutation.isPending}
+                      onChange={(event) =>
+                        updateMutation.mutate({ id: booking.id, status: event.target.value })
+                      }
+                      className="rounded-sm border border-line bg-surface-3 px-2.5 py-1.5 text-xs text-cream disabled:opacity-50"
+                    >
+                      {STATUS_OPTIONS.map((option) => (
+                        <option key={option} value={option}>
+                          {option.replace('_', ' ')}
+                        </option>
+                      ))}
                     </select>
                   </td>
                 </tr>
               ))}
-              {bookings.length === 0 && <tr><td colSpan={9} style={{ padding: '40px', textAlign: 'center', color: 'var(--grey-mid)' }}>No bookings found</td></tr>}
             </tbody>
           </table>
         </div>
       )}
 
-      {data?.totalPages > 1 && (
-        <div style={{ display: 'flex', justifyContent: 'center', gap: 8, marginTop: 24 }}>
-          {Array.from({ length: data.totalPages }, (_, i) => (
-            <button key={i} onClick={() => setPage(i + 1)}
-              style={{ width: 36, height: 36, borderRadius: 4, border: '1px solid', borderColor: page === i + 1 ? 'var(--gold)' : 'var(--black-5)', background: page === i + 1 ? 'var(--gold-muted)' : 'transparent', color: page === i + 1 ? 'var(--gold)' : 'var(--grey-light)', fontSize: 13, cursor: 'pointer' }}>
-              {i + 1}
-            </button>
-          ))}
-        </div>
+      {totalPages > 1 && (
+        <nav aria-label="Pagination" className="mt-6 flex justify-center gap-2">
+          {Array.from({ length: totalPages }, (_, index) => {
+            const pageNumber = index + 1
+            const isActive = page === pageNumber
+            return (
+              <button
+                key={pageNumber}
+                type="button"
+                onClick={() => setPage(pageNumber)}
+                aria-current={isActive ? 'page' : undefined}
+                className={`size-9 rounded-sm border text-[13px] transition-colors ${
+                  isActive
+                    ? 'border-gold bg-gold/15 text-gold'
+                    : 'border-line text-subtle hover:border-line-strong hover:text-cream'
+                }`}
+              >
+                {pageNumber}
+              </button>
+            )
+          })}
+        </nav>
       )}
     </div>
   )

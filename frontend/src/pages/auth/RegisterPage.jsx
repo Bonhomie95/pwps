@@ -4,51 +4,144 @@ import { useMutation } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { motion } from 'framer-motion'
 import toast from 'react-hot-toast'
-import { Camera, Loader } from 'lucide-react'
-import { authAPI } from '../../lib/api'
+import { Camera } from 'lucide-react'
+import { apiErrorMessage, authAPI } from '../../lib/api'
 import { useAuthStore } from '../../store/authStore'
+import PageMeta from '../../components/ui/PageMeta'
+import Spinner from '../../components/ui/Spinner'
 
 export default function RegisterPage() {
-  const { setAuth } = useAuthStore()
+  const setAuth = useAuthStore((s) => s.setAuth)
   const navigate = useNavigate()
-  const { register, handleSubmit, formState: { errors } } = useForm()
+
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = useForm()
 
   const mutation = useMutation({
-    mutationFn: (data) => authAPI.register(data).then(r => r.data),
+    mutationFn: authAPI.register,
     onSuccess: ({ user, token }) => {
       setAuth(user, token)
       toast.success('Account created!')
-      navigate('/')
+      navigate('/', { replace: true })
     },
-    onError: (err) => toast.error(err.response?.data?.error || 'Registration failed'),
+    onError: (error) => toast.error(apiErrorMessage(error, 'Registration failed')),
   })
 
   return (
-    <div style={{ minHeight: '100vh', background: 'var(--black)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} style={{ width: '100%', maxWidth: 440 }}>
-        <div style={{ textAlign: 'center', marginBottom: 40 }}>
-          <Link to="/" style={{ display: 'inline-flex', alignItems: 'center', gap: 10, marginBottom: 32 }}>
-            <Camera size={22} color="var(--gold)" />
-            <span style={{ fontFamily: 'var(--font-display)', fontSize: 20 }}>Prince White</span>
+    <div className="flex min-h-screen items-center justify-center bg-ink p-5">
+      <PageMeta title="Create an account" />
+
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="w-full max-w-md"
+      >
+        <div className="mb-10 text-center">
+          <Link to="/" className="mb-8 inline-flex items-center gap-2.5">
+            <Camera size={22} className="text-gold" aria-hidden="true" />
+            <span className="font-display text-xl">Prince White</span>
           </Link>
-          <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 36, marginBottom: 8 }}>Create Account</h1>
-          <p style={{ fontSize: 14, color: 'var(--grey-light)' }}>Book and manage your sessions easily</p>
+          <h1 className="mb-2 font-display text-4xl">Create Account</h1>
+          <p className="text-sm text-subtle">Book and manage your sessions easily</p>
         </div>
-        <div style={{ background: 'var(--black-2)', border: '1px solid var(--black-5)', borderRadius: 8, padding: '32px' }}>
-          <form onSubmit={handleSubmit(d => mutation.mutate(d))}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
-              <div><label className="input-label">First Name</label><input {...register('firstName', { required: true })} className="input-field" placeholder="First name" /></div>
-              <div><label className="input-label">Last Name</label><input {...register('lastName', { required: true })} className="input-field" placeholder="Last name" /></div>
+
+        <div className="panel p-8">
+          <form onSubmit={handleSubmit((values) => mutation.mutate(values))} noValidate>
+            <div className="mb-4 grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="input-label" htmlFor="firstName">
+                  First Name
+                </label>
+                <input
+                  id="firstName"
+                  autoComplete="given-name"
+                  {...register('firstName', { required: 'First name is required' })}
+                  className="input-field"
+                  placeholder="First name"
+                  aria-invalid={Boolean(errors.firstName)}
+                />
+                {errors.firstName && <p className="input-error">{errors.firstName.message}</p>}
+              </div>
+              <div>
+                <label className="input-label" htmlFor="lastName">
+                  Last Name
+                </label>
+                <input
+                  id="lastName"
+                  autoComplete="family-name"
+                  {...register('lastName', { required: 'Last name is required' })}
+                  className="input-field"
+                  placeholder="Last name"
+                  aria-invalid={Boolean(errors.lastName)}
+                />
+                {errors.lastName && <p className="input-error">{errors.lastName.message}</p>}
+              </div>
             </div>
-            <div style={{ marginBottom: 16 }}><label className="input-label">Email</label><input {...register('email', { required: true })} type="email" className="input-field" placeholder="you@email.com" /></div>
-            <div style={{ marginBottom: 16 }}><label className="input-label">Phone</label><input {...register('phone')} className="input-field" placeholder="+234 000 000 0000" /></div>
-            <div style={{ marginBottom: 24 }}><label className="input-label">Password</label><input {...register('password', { required: true, minLength: 8 })} type="password" className="input-field" placeholder="Min 8 characters" />{errors.password && <p className="input-error">Min 8 characters required</p>}</div>
-            <button type="submit" className="btn btn-gold" disabled={mutation.isPending} style={{ width: '100%', justifyContent: 'center' }}>
-              {mutation.isPending ? <Loader size={16} style={{ animation: 'spin 1s linear infinite' }} /> : 'Create Account'}
+
+            <div className="mb-4">
+              <label className="input-label" htmlFor="email">
+                Email
+              </label>
+              <input
+                id="email"
+                type="email"
+                autoComplete="email"
+                {...register('email', {
+                  required: 'Email is required',
+                  pattern: { value: /^\S+@\S+\.\S+$/, message: 'Enter a valid email address' },
+                })}
+                className="input-field"
+                placeholder="you@email.com"
+                aria-invalid={Boolean(errors.email)}
+              />
+              {errors.email && <p className="input-error">{errors.email.message}</p>}
+            </div>
+
+            <div className="mb-4">
+              <label className="input-label" htmlFor="phone">
+                Phone
+              </label>
+              <input
+                id="phone"
+                autoComplete="tel"
+                {...register('phone')}
+                className="input-field"
+                placeholder="+234 000 000 0000"
+              />
+            </div>
+
+            <div className="mb-6">
+              <label className="input-label" htmlFor="password">
+                Password
+              </label>
+              <input
+                id="password"
+                type="password"
+                autoComplete="new-password"
+                {...register('password', {
+                  required: 'Password is required',
+                  minLength: { value: 8, message: 'Use at least 8 characters' },
+                })}
+                className="input-field"
+                placeholder="Min 8 characters"
+                aria-invalid={Boolean(errors.password)}
+              />
+              {errors.password && <p className="input-error">{errors.password.message}</p>}
+            </div>
+
+            <button type="submit" className="btn btn-gold w-full" disabled={mutation.isPending}>
+              {mutation.isPending ? <Spinner /> : 'Create Account'}
             </button>
           </form>
-          <p style={{ textAlign: 'center', fontSize: 13, color: 'var(--grey-light)', marginTop: 20 }}>
-            Already have an account? <Link to="/auth/login" style={{ color: 'var(--gold)' }}>Sign in</Link>
+
+          <p className="mt-5 text-center text-[13px] text-subtle">
+            Already have an account?{' '}
+            <Link to="/auth/login" className="text-gold hover:underline">
+              Sign in
+            </Link>
           </p>
         </div>
       </motion.div>

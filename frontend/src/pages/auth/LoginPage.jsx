@@ -1,63 +1,115 @@
 // src/pages/auth/LoginPage.jsx
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { motion } from 'framer-motion'
 import toast from 'react-hot-toast'
-import { Camera, Loader, Eye, EyeOff } from 'lucide-react'
-import { authAPI } from '../../lib/api'
+import { Camera, Eye, EyeOff } from 'lucide-react'
+import { apiErrorMessage, authAPI } from '../../lib/api'
 import { useAuthStore } from '../../store/authStore'
+import PageMeta from '../../components/ui/PageMeta'
+import Spinner from '../../components/ui/Spinner'
 
 export default function LoginPage() {
-  const [showPwd, setShowPwd] = useState(false)
-  const { setAuth } = useAuthStore()
+  const [showPassword, setShowPassword] = useState(false)
+  const setAuth = useAuthStore((s) => s.setAuth)
   const navigate = useNavigate()
-  const { register, handleSubmit, formState: { errors } } = useForm()
+  const [searchParams] = useSearchParams()
+
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = useForm()
 
   const mutation = useMutation({
-    mutationFn: (data) => authAPI.login(data).then(r => r.data),
+    mutationFn: authAPI.login,
     onSuccess: ({ user, token }) => {
       setAuth(user, token)
       toast.success(`Welcome back, ${user.firstName}!`)
-      navigate(user.role === 'ADMIN' ? '/admin' : '/')
+
+      // Return the user to whatever they were trying to reach, when it's a
+      // safe in-app path; otherwise send them somewhere sensible for their role.
+      const next = searchParams.get('next')
+      const isSafeInternalPath = next?.startsWith('/') && !next.startsWith('//')
+      navigate(isSafeInternalPath ? next : user.role === 'ADMIN' ? '/admin' : '/', { replace: true })
     },
-    onError: (err) => toast.error(err.response?.data?.error || 'Login failed'),
+    onError: (error) => toast.error(apiErrorMessage(error, 'Login failed')),
   })
 
   return (
-    <div style={{ minHeight: '100vh', background: 'var(--black)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} style={{ width: '100%', maxWidth: 420 }}>
-        <div style={{ textAlign: 'center', marginBottom: 40 }}>
-          <Link to="/" style={{ display: 'inline-flex', alignItems: 'center', gap: 10, marginBottom: 32 }}>
-            <Camera size={22} color="var(--gold)" />
-            <span style={{ fontFamily: 'var(--font-display)', fontSize: 20 }}>Prince White</span>
+    <div className="flex min-h-screen items-center justify-center bg-ink p-5">
+      <PageMeta title="Sign in" />
+
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="w-full max-w-md"
+      >
+        <div className="mb-10 text-center">
+          <Link to="/" className="mb-8 inline-flex items-center gap-2.5">
+            <Camera size={22} className="text-gold" aria-hidden="true" />
+            <span className="font-display text-xl">Prince White</span>
           </Link>
-          <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 36, fontWeight: 400, marginBottom: 8 }}>Welcome back</h1>
-          <p style={{ fontSize: 14, color: 'var(--grey-light)' }}>Sign in to manage your bookings</p>
+          <h1 className="mb-2 font-display text-4xl">Welcome back</h1>
+          <p className="text-sm text-subtle">Sign in to manage your bookings</p>
         </div>
 
-        <div style={{ background: 'var(--black-2)', border: '1px solid var(--black-5)', borderRadius: 8, padding: '32px' }}>
-          <form onSubmit={handleSubmit(d => mutation.mutate(d))}>
-            <div style={{ marginBottom: 16 }}>
-              <label className="input-label">Email</label>
-              <input {...register('email', { required: true })} type="email" className="input-field" placeholder="you@email.com" autoComplete="email" />
+        <div className="panel p-8">
+          <form onSubmit={handleSubmit((values) => mutation.mutate(values))} noValidate>
+            <div className="mb-4">
+              <label className="input-label" htmlFor="email">
+                Email
+              </label>
+              <input
+                id="email"
+                type="email"
+                autoComplete="email"
+                {...register('email', { required: 'Email is required' })}
+                className="input-field"
+                placeholder="you@email.com"
+                aria-invalid={Boolean(errors.email)}
+              />
+              {errors.email && <p className="input-error">{errors.email.message}</p>}
             </div>
-            <div style={{ marginBottom: 24 }}>
-              <label className="input-label">Password</label>
-              <div style={{ position: 'relative' }}>
-                <input {...register('password', { required: true })} type={showPwd ? 'text' : 'password'} className="input-field" placeholder="••••••••" autoComplete="current-password" style={{ paddingRight: 44 }} />
-                <button type="button" onClick={() => setShowPwd(!showPwd)} style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--grey-mid)' }}>
-                  {showPwd ? <EyeOff size={16} /> : <Eye size={16} />}
+
+            <div className="mb-6">
+              <label className="input-label" htmlFor="password">
+                Password
+              </label>
+              <div className="relative">
+                <input
+                  id="password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  {...register('password', { required: 'Password is required' })}
+                  className="input-field pr-11"
+                  placeholder="••••••••"
+                  aria-invalid={Boolean(errors.password)}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted hover:text-subtle"
+                >
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
               </div>
+              {errors.password && <p className="input-error">{errors.password.message}</p>}
             </div>
-            <button type="submit" className="btn btn-gold" disabled={mutation.isPending} style={{ width: '100%', justifyContent: 'center' }}>
-              {mutation.isPending ? <Loader size={16} style={{ animation: 'spin 1s linear infinite' }} /> : 'Sign In'}
+
+            <button type="submit" className="btn btn-gold w-full" disabled={mutation.isPending}>
+              {mutation.isPending ? <Spinner /> : 'Sign In'}
             </button>
           </form>
-          <p style={{ textAlign: 'center', fontSize: 13, color: 'var(--grey-light)', marginTop: 20 }}>
-            Don't have an account? <Link to="/auth/register" style={{ color: 'var(--gold)' }}>Register</Link>
+
+          <p className="mt-5 text-center text-[13px] text-subtle">
+            Don&apos;t have an account?{' '}
+            <Link to="/auth/register" className="text-gold hover:underline">
+              Register
+            </Link>
           </p>
         </div>
       </motion.div>

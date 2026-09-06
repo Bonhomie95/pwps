@@ -1,234 +1,185 @@
-/* src/styles/globals.css — Prince White Photography Studio */
+/* src/styles/globals.css — Prince White Photography Studio
+   Tailwind v4: the design tokens below are declared once in @theme and become
+   real utilities (bg-ink, text-gold, font-display, border-line, …). */
 
-@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400&family=Outfit:wght@300;400;500;600&display=swap');
+@import 'tailwindcss';
 
-/* ─── TOKENS ──────────────────────────────────────────────────────────────── */
-:root {
-  --black:       #060606;
-  --black-2:     #0d0d0d;
-  --black-3:     #141414;
-  --black-4:     #1c1c1c;
-  --black-5:     #252525;
-  --grey:        #3a3a3a;
-  --grey-mid:    #666;
-  --grey-light:  #999;
-  --white:       #f5f0ea;
-  --white-pure:  #ffffff;
-  --gold:        #d4af37;
-  --gold-light:  #e8c84a;
-  --gold-dark:   #a8891e;
-  --gold-muted:  rgba(212, 175, 55, 0.15);
-  --gold-subtle: rgba(212, 175, 55, 0.06);
+@theme {
+  /* ─── SURFACES (darkest → lightest) ──────────────────────────────────── */
+  --color-ink: #060606; /* page background */
+  --color-surface: #0d0d0d; /* raised panels, footer */
+  --color-surface-2: #141414; /* inputs, cards */
+  --color-surface-3: #1c1c1c; /* hover states */
+  --color-line: #252525; /* default borders */
+  --color-line-strong: #3a3a3a; /* input borders */
 
-  --font-display: 'Cormorant Garamond', Georgia, serif;
-  --font-body:    'Outfit', system-ui, sans-serif;
+  /* ─── TEXT ───────────────────────────────────────────────────────────── */
+  --color-muted: #666666;
+  --color-subtle: #999999;
+  --color-cream: #f5f0ea; /* primary text */
 
-  --radius-sm:  4px;
-  --radius-md:  8px;
-  --radius-lg:  12px;
-  --radius-xl:  20px;
+  /* ─── ACCENT ─────────────────────────────────────────────────────────── */
+  --color-gold: #d4af37;
+  --color-gold-light: #e8c84a;
+  --color-gold-dark: #a8891e;
 
-  --transition: 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  --transition-slow: 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+  /* ─── STATUS ─────────────────────────────────────────────────────────── */
+  --color-success: #10b981;
+  --color-danger: #ef4444;
+  --color-whatsapp: #25d366;
+
+  /* ─── TYPE ───────────────────────────────────────────────────────────── */
+  --font-display: 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
+  --font-body: 'Outfit', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  /* ─── MOTION ─────────────────────────────────────────────────────────── */
+  --ease-luxe: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-/* ─── RESET ───────────────────────────────────────────────────────────────── */
-*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+/* ─── BASE ─────────────────────────────────────────────────────────────── */
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
 
-html {
-  scroll-behavior: smooth;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+  body {
+    @apply bg-ink text-cream font-body text-base leading-relaxed;
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, h4, h5 {
+    @apply font-display font-normal leading-tight;
+  }
+
+  img, video {
+    @apply block max-w-full;
+  }
+
+  /* Visible keyboard focus everywhere, since most controls are custom-styled. */
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-gold;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--color-gold) 25%, transparent);
+    @apply text-gold;
+  }
+
+  ::-webkit-scrollbar { width: 4px; height: 4px; }
+  ::-webkit-scrollbar-track { @apply bg-surface; }
+  ::-webkit-scrollbar-thumb { @apply bg-line-strong rounded-full; }
+  ::-webkit-scrollbar-thumb:hover { @apply bg-gold-dark; }
+
+  /* Respect users who ask for less motion. */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 }
 
-body {
-  font-family: var(--font-body);
-  background: var(--black);
-  color: var(--white);
-  font-size: 16px;
-  line-height: 1.6;
-  overflow-x: hidden;
+/* ─── COMPONENTS ───────────────────────────────────────────────────────── */
+@layer components {
+  .container-page {
+    @apply mx-auto w-full max-w-[1280px] px-5 md:px-10;
+  }
+
+  .section {
+    @apply py-16 md:py-25;
+  }
+
+  .section-sm {
+    @apply py-10 md:py-15;
+  }
+
+  /* ── Display type ── */
+  .display {
+    @apply font-display font-light leading-[1.1] tracking-tight;
+  }
+
+  .eyebrow {
+    @apply text-[11px] font-medium uppercase tracking-[0.25em] text-gold;
+  }
+
+  .gold-line {
+    @apply my-4 block h-px w-12 bg-gold;
+  }
+
+  /* ── Buttons ── */
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-sm px-8 py-3.5
+           text-[13px] font-medium uppercase tracking-[0.1em]
+           transition-all duration-300 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-gold {
+    @apply bg-gold text-ink hover:not-disabled:-translate-y-px hover:not-disabled:bg-gold-light;
+  }
+
+  .btn-outline {
+    @apply border border-gold bg-transparent text-gold
+           hover:not-disabled:bg-gold/15;
+  }
+
+  .btn-ghost {
+    @apply border border-line-strong text-subtle
+           hover:not-disabled:border-gold hover:not-disabled:text-gold;
+  }
+
+  .btn-sm {
+    @apply px-4 py-2 text-[11px];
+  }
+
+  /* ── Forms ── */
+  .input-field {
+    @apply w-full rounded-sm border border-line-strong bg-surface-2 px-4 py-3.5
+           text-[15px] text-cream transition-colors outline-none
+           placeholder:text-muted
+           focus:border-gold focus:bg-surface-3
+           disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .input-label {
+    @apply mb-2 block text-[11px] font-medium uppercase tracking-[0.1em] text-subtle;
+  }
+
+  .input-error {
+    @apply mt-1 text-xs text-danger;
+  }
+
+  /* ── Surfaces ── */
+  .card {
+    @apply rounded-lg border border-line bg-surface p-6 transition-colors
+           hover:border-line-strong;
+  }
+
+  .panel {
+    @apply rounded-lg border border-line bg-surface;
+  }
+
+  /* ── Badges ── */
+  .badge {
+    @apply inline-block rounded-sm px-3 py-1 text-[11px] font-medium
+           uppercase tracking-[0.08em];
+  }
+
+  .badge-gold { @apply border border-gold/30 bg-gold/15 text-gold; }
+  .badge-green { @apply bg-success/10 text-success; }
+  .badge-red { @apply bg-danger/10 text-danger; }
+  .badge-grey { @apply bg-surface-3 text-subtle; }
+
+  /* ── Links ── */
+  .link-muted {
+    @apply text-subtle transition-colors hover:text-cream;
+  }
 }
 
-img, video { max-width: 100%; display: block; }
-a { color: inherit; text-decoration: none; }
-button { font-family: inherit; cursor: pointer; border: none; background: none; }
-input, textarea, select { font-family: inherit; }
-
-/* ─── TYPOGRAPHY ─────────────────────────────────────────────────────────── */
-.display {
-  font-family: var(--font-display);
-  font-weight: 300;
-  line-height: 1.1;
-  letter-spacing: -0.02em;
+/* ─── UTILITIES ────────────────────────────────────────────────────────── */
+@utility spinner {
+  @apply size-6 animate-spin rounded-full border-2 border-line border-t-gold;
 }
-
-h1, h2, h3, h4, h5 {
-  font-family: var(--font-display);
-  font-weight: 400;
-  line-height: 1.2;
-}
-
-/* ─── SCROLLBAR ───────────────────────────────────────────────────────────── */
-::-webkit-scrollbar { width: 4px; }
-::-webkit-scrollbar-track { background: var(--black-2); }
-::-webkit-scrollbar-thumb { background: var(--grey); border-radius: 2px; }
-::-webkit-scrollbar-thumb:hover { background: var(--gold-dark); }
-
-/* ─── SELECTION ───────────────────────────────────────────────────────────── */
-::selection { background: var(--gold-muted); color: var(--gold); }
-
-/* ─── GOLD LINE ───────────────────────────────────────────────────────────── */
-.gold-line {
-  display: block;
-  width: 48px;
-  height: 1px;
-  background: var(--gold);
-  margin: 1rem 0;
-}
-
-/* ─── BUTTONS ─────────────────────────────────────────────────────────────── */
-.btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-family: var(--font-body);
-  font-size: 13px;
-  font-weight: 500;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  padding: 14px 32px;
-  border-radius: 2px;
-  transition: var(--transition);
-  position: relative;
-  overflow: hidden;
-}
-
-.btn-gold {
-  background: var(--gold);
-  color: var(--black);
-}
-.btn-gold:hover { background: var(--gold-light); transform: translateY(-1px); }
-.btn-gold:active { transform: translateY(0); }
-
-.btn-outline {
-  border: 1px solid var(--gold);
-  color: var(--gold);
-  background: transparent;
-}
-.btn-outline:hover { background: var(--gold-muted); }
-
-.btn-ghost {
-  color: var(--grey-light);
-  border: 1px solid var(--grey);
-}
-.btn-ghost:hover { border-color: var(--gold); color: var(--gold); }
-
-/* ─── FORM INPUTS ─────────────────────────────────────────────────────────── */
-.input-field {
-  width: 100%;
-  background: var(--black-3);
-  border: 1px solid var(--grey);
-  border-radius: var(--radius-sm);
-  color: var(--white);
-  font-size: 15px;
-  padding: 14px 16px;
-  transition: var(--transition);
-  outline: none;
-}
-.input-field::placeholder { color: var(--grey-mid); }
-.input-field:focus { border-color: var(--gold); background: var(--black-4); }
-.input-field:focus-within { border-color: var(--gold); }
-
-.input-label {
-  display: block;
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--grey-light);
-  margin-bottom: 8px;
-}
-
-.input-group { display: flex; flex-direction: column; gap: 0; }
-.input-error { font-size: 12px; color: #e05c5c; margin-top: 4px; }
-
-/* ─── GOLD DIVIDER ────────────────────────────────────────────────────────── */
-.divider {
-  border: none;
-  border-top: 1px solid var(--black-5);
-  margin: 2rem 0;
-}
-
-/* ─── SECTION PADDING ─────────────────────────────────────────────────────── */
-.section { padding: 100px 0; }
-.section-sm { padding: 60px 0; }
-.container {
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 0 40px;
-}
-@media (max-width: 768px) {
-  .container { padding: 0 20px; }
-  .section { padding: 60px 0; }
-}
-
-/* ─── LOADING SPINNER ─────────────────────────────────────────────────────── */
-@keyframes spin { to { transform: rotate(360deg); } }
-.spinner {
-  width: 24px; height: 24px;
-  border: 2px solid var(--black-5);
-  border-top-color: var(--gold);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-/* ─── FADE ANIMATIONS ─────────────────────────────────────────────────────── */
-@keyframes fadeUp {
-  from { opacity: 0; transform: translateY(20px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-@keyframes fadeIn {
-  from { opacity: 0; }
-  to   { opacity: 1; }
-}
-.fade-up { animation: fadeUp 0.6s ease forwards; }
-.fade-in { animation: fadeIn 0.4s ease forwards; }
-
-/* ─── CARD ────────────────────────────────────────────────────────────────── */
-.card {
-  background: var(--black-2);
-  border: 1px solid var(--black-5);
-  border-radius: var(--radius-md);
-  padding: 24px;
-  transition: var(--transition);
-}
-.card:hover { border-color: var(--grey); }
-
-/* ─── BADGE ───────────────────────────────────────────────────────────────── */
-.badge {
-  display: inline-block;
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  padding: 4px 12px;
-  border-radius: 2px;
-}
-.badge-gold { background: var(--gold-muted); color: var(--gold); border: 1px solid rgba(212,175,55,0.3); }
-.badge-green { background: rgba(16,185,129,0.1); color: #10b981; }
-.badge-red { background: rgba(239,68,68,0.1); color: #ef4444; }
-.badge-grey { background: var(--black-4); color: var(--grey-light); }
-
-/* ─── TOAST OVERRIDES ─────────────────────────────────────────────────────── */
-.toaster > div {
-  background: var(--black-3) !important;
-  color: var(--white) !important;
-  border: 1px solid var(--black-5) !important;
-  font-family: var(--font-body) !important;
-  font-size: 14px !important;
-}
-
-/* ─── PAGE TRANSITION ─────────────────────────────────────────────────────── */
-.page-enter { opacity: 0; transform: translateY(8px); }
-.page-enter-active { opacity: 1; transform: translateY(0); transition: all 0.4s ease; }

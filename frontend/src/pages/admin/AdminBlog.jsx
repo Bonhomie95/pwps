@@ -1,68 +1,151 @@
 // src/pages/admin/AdminBlog.jsx
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { format } from 'date-fns'
 import toast from 'react-hot-toast'
-import { blogAPI } from '../../lib/api'
-import { Plus, Edit2, Trash2, Eye, EyeOff } from 'lucide-react'
+import { Edit2, Eye, EyeOff, FileText, Plus, Trash2 } from 'lucide-react'
+import { apiErrorMessage, blogAPI } from '../../lib/api'
+import { formatDate } from '../../lib/format'
+import PageMeta from '../../components/ui/PageMeta'
+import { PageLoader } from '../../components/ui/Spinner'
+import EmptyState from '../../components/ui/EmptyState'
+import ConfirmDialog from '../../components/ui/ConfirmDialog'
 
 export default function AdminBlog() {
-  const qc = useQueryClient()
-  const { data, isLoading } = useQuery({ queryKey: ['admin-blog'], queryFn: () => blogAPI.adminAll().then(r => r.data) })
-  const posts = data?.posts || []
+  const [pendingDelete, setPendingDelete] = useState(null)
+  const queryClient = useQueryClient()
+
+  const { data, isPending } = useQuery({ queryKey: ['admin-blog'], queryFn: blogAPI.adminAll })
+  const posts = data?.posts ?? []
+
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ['admin-blog'] })
+    queryClient.invalidateQueries({ queryKey: ['blog-posts'] })
+  }
 
   const deleteMutation = useMutation({
-    mutationFn: (id) => blogAPI.delete(id).then(r => r.data),
-    onSuccess: () => { qc.invalidateQueries(['admin-blog']); toast.success('Post deleted') },
+    mutationFn: blogAPI.remove,
+    onSuccess: () => {
+      refresh()
+      toast.success('Post deleted')
+      setPendingDelete(null)
+    },
+    onError: (error) => toast.error(apiErrorMessage(error, 'Delete failed')),
   })
 
   const togglePublish = useMutation({
-    mutationFn: ({ id, isPublished }) => blogAPI.update(id, { isPublished: !isPublished }).then(r => r.data),
-    onSuccess: () => qc.invalidateQueries(['admin-blog']),
+    mutationFn: ({ id, isPublished }) => blogAPI.update(id, { isPublished: !isPublished }),
+    onSuccess: (_data, variables) => {
+      refresh()
+      toast.success(variables.isPublished ? 'Post unpublished' : 'Post published')
+    },
+    onError: (error) => toast.error(apiErrorMessage(error, 'Could not update')),
   })
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 32 }}>
-        <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 32 }}>Blog & Stories</h1>
-        <Link to="/admin/blog/new" className="btn btn-gold" style={{ padding: '10px 20px' }}><Plus size={15} /> New Post</Link>
-      </div>
+      <PageMeta title="Blog — Admin" />
 
-      {isLoading ? <div style={{ display: 'flex', justifyContent: 'center', padding: 60 }}><div className="spinner" /></div> : (
-        <div style={{ display: 'grid', gap: 12 }}>
-          {posts.map(p => (
-            <div key={p.id} style={{ background: 'var(--black-2)', border: '1px solid var(--black-5)', borderRadius: 8, padding: '20px 24px', display: 'flex', gap: 16, alignItems: 'center' }}>
-              {p.coverImage && <img src={p.coverImage} alt="" style={{ width: 80, height: 60, objectFit: 'cover', borderRadius: 4, flexShrink: 0 }} />}
-              <div style={{ flex: 1 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
-                  <h3 style={{ fontSize: 16, fontWeight: 500 }}>{p.title}</h3>
-                  <span className={`badge ${p.isPublished ? 'badge-green' : 'badge-grey'}`} style={{ fontSize: 10 }}>{p.isPublished ? 'PUBLISHED' : 'DRAFT'}</span>
+      <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
+        <h1 className="font-display text-3xl">Blog &amp; Stories</h1>
+        <Link to="/admin/blog/new" className="btn btn-gold btn-sm">
+          <Plus size={15} /> New Post
+        </Link>
+      </header>
+
+      {isPending ? (
+        <PageLoader label="Loading posts…" />
+      ) : posts.length === 0 ? (
+        <EmptyState
+          icon={FileText}
+          title="No posts yet"
+          description="Write your first story to share behind-the-scenes work with clients."
+          action={
+            <Link to="/admin/blog/new" className="btn btn-gold btn-sm">
+              Create your first post
+            </Link>
+          }
+        />
+      ) : (
+        <ul className="grid gap-3">
+          {posts.map((post) => (
+            <li
+              key={post.id}
+              className="flex flex-wrap items-center gap-4 rounded-lg border border-line bg-surface px-6 py-5"
+            >
+              {post.coverImage && (
+                <img
+                  src={post.coverImage}
+                  alt=""
+                  loading="lazy"
+                  className="h-15 w-20 shrink-0 rounded-sm object-cover"
+                />
+              )}
+
+              <div className="min-w-0 flex-1">
+                <div className="mb-1 flex flex-wrap items-center gap-2.5">
+                  <h2 className="text-base font-medium">{post.title}</h2>
+                  <span
+                    className={`badge !text-[10px] ${post.isPublished ? 'badge-green' : 'badge-grey'}`}
+                  >
+                    {post.isPublished ? 'Published' : 'Draft'}
+                  </span>
                 </div>
-                {p.excerpt && <p style={{ fontSize: 13, color: 'var(--grey-light)', marginBottom: 6 }}>{p.excerpt}</p>}
-                <div style={{ display: 'flex', gap: 12, fontSize: 12, color: 'var(--grey-mid)' }}>
-                  {p.publishedAt && <span>{format(new Date(p.publishedAt), 'MMM d, yyyy')}</span>}
-                  {p.tags?.length > 0 && <span>{p.tags.map(t => t.name).join(', ')}</span>}
+                {post.excerpt && <p className="mb-1.5 text-[13px] text-subtle">{post.excerpt}</p>}
+                <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
+                  {post.publishedAt && <span>{formatDate(post.publishedAt, 'MMM d, yyyy')}</span>}
+                  {post.tags?.length > 0 && (
+                    <span>{post.tags.map((tag) => tag.name).join(', ')}</span>
+                  )}
                 </div>
               </div>
-              <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
-                <button onClick={() => togglePublish.mutate({ id: p.id, isPublished: p.isPublished })}
-                  title={p.isPublished ? 'Unpublish' : 'Publish'}
-                  style={{ padding: '8px', border: '1px solid var(--black-5)', borderRadius: 4, color: 'var(--grey-light)', background: 'transparent', cursor: 'pointer' }}>
-                  {p.isPublished ? <EyeOff size={15} /> : <Eye size={15} />}
+
+              <div className="flex shrink-0 gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    togglePublish.mutate({ id: post.id, isPublished: post.isPublished })
+                  }
+                  disabled={togglePublish.isPending}
+                  title={post.isPublished ? 'Unpublish' : 'Publish'}
+                  aria-label={post.isPublished ? 'Unpublish post' : 'Publish post'}
+                  className="rounded-sm border border-line p-2 text-subtle transition-colors hover:border-line-strong hover:text-cream disabled:opacity-50"
+                >
+                  {post.isPublished ? <EyeOff size={15} /> : <Eye size={15} />}
                 </button>
-                <Link to={`/admin/blog/edit/${p.id}`} style={{ padding: '8px', border: '1px solid var(--black-5)', borderRadius: 4, color: 'var(--grey-light)', display: 'flex', alignItems: 'center' }}>
+
+                <Link
+                  to={`/admin/blog/edit/${post.id}`}
+                  aria-label={`Edit ${post.title}`}
+                  className="flex items-center rounded-sm border border-line p-2 text-subtle transition-colors hover:border-line-strong hover:text-cream"
+                >
                   <Edit2 size={15} />
                 </Link>
-                <button onClick={() => { if (confirm('Delete this post?')) deleteMutation.mutate(p.id) }}
-                  style={{ padding: '8px', border: '1px solid rgba(248,113,113,0.3)', borderRadius: 4, color: '#f87171', background: 'transparent', cursor: 'pointer' }}>
+
+                <button
+                  type="button"
+                  onClick={() => setPendingDelete(post)}
+                  aria-label={`Delete ${post.title}`}
+                  className="rounded-sm border border-danger/30 p-2 text-danger transition-colors hover:bg-danger/10"
+                >
                   <Trash2 size={15} />
                 </button>
               </div>
-            </div>
+            </li>
           ))}
-          {posts.length === 0 && <div style={{ textAlign: 'center', padding: '60px', color: 'var(--grey-mid)' }}>No posts yet. Create your first story!</div>}
-        </div>
+        </ul>
       )}
+
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => deleteMutation.mutate(pendingDelete.id)}
+        busy={deleteMutation.isPending}
+        destructive
+        title="Delete post?"
+        confirmLabel="Delete"
+        message={`"${pendingDelete?.title}" will be permanently deleted. This cannot be undone.`}
+      />
     </div>
   )
 }

@@ -1,0 +1,12 @@
+// src/models/index.js — barrel so controllers import from one place.
+export { default as User, ROLES } from './User.js'
+export { default as Service } from './Service.js'
+export { default as Booking, BOOKING_STATUSES } from './Booking.js'
+export { default as WorkingHours } from './WorkingHours.js'
+export { default as BlockedDate } from './BlockedDate.js'
+export { default as Category } from './Category.js'
+export { default as MediaItem, MEDIA_TYPES } from './MediaItem.js'
+export { default as BlogPost } from './BlogPost.js'
+export { default as Inquiry } from './Inquiry.js'
+export { default as SlotPriceOverride } from './SlotPriceOverride.js'
+export { default as SiteSetting } from './SiteSetting.js'

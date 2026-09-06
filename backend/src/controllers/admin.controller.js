@@ -1,51 +1,89 @@
 // src/controllers/admin.controller.js
-import prisma from '../config/db.js'
+import { Booking, Inquiry, SiteSetting, User } from '../models/index.js'
+import ApiError from '../utils/ApiError.js'
+import asyncHandler from '../utils/asyncHandler.js'
+import { addUTCDays, todayUTC } from '../utils/date.js'
 
-export const getDashboardStats = async (req, res) => {
-  const today = new Date(); today.setHours(0, 0, 0, 0)
-  const tomorrow = new Date(today); tomorrow.setDate(tomorrow.getDate() + 1)
-  const monthStart = new Date(today.getFullYear(), today.getMonth(), 1)
+export const getDashboardStats = asyncHandler(async (req, res) => {
+  const today = todayUTC()
+  const tomorrow = addUTCDays(today, 1)
+  const monthStart = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1))
 
-  const [
-    todayBookings,
-    upcomingBookings,
-    monthBookings,
-    totalClients,
-    unreadInquiries,
-    recentBookings,
-  ] = await Promise.all([
-    prisma.booking.count({ where: { scheduledDate: { gte: today, lt: tomorrow }, status: 'CONFIRMED' } }),
-    prisma.booking.count({ where: { scheduledDate: { gte: tomorrow }, status: 'CONFIRMED' } }),
-    prisma.booking.findMany({ where: { scheduledDate: { gte: monthStart }, status: { in: ['CONFIRMED', 'COMPLETED'] } }, select: { totalPrice: true } }),
-    prisma.user.count({ where: { role: 'CLIENT' } }),
-    prisma.inquiry.count({ where: { isRead: false } }),
-    prisma.booking.findMany({
-      take: 10,
-      orderBy: { createdAt: 'desc' },
-      include: { service: true },
-    }),
-  ])
+  const [todayBookings, upcomingBookings, revenue, totalClients, unreadInquiries, recentBookings] =
+    await Promise.all([
+      Booking.countDocuments({
+        scheduledDate: { $gte: today, $lt: tomorrow },
+        status: 'CONFIRMED',
+      }),
+      Booking.countDocuments({ scheduledDate: { $gte: tomorrow }, status: 'CONFIRMED' }),
+      // Sum in the database rather than pulling every booking into Node.
+      Booking.aggregate([
+        {
+          $match: {
+            scheduledDate: { $gte: monthStart },
+            status: { $in: ['CONFIRMED', 'COMPLETED'] },
+          },
+        },
+        { $group: { _id: null, total: { $sum: '$totalPrice' } } },
+      ]),
+      User.countDocuments({ role: 'CLIENT' }),
+      Inquiry.countDocuments({ isRead: false }),
+      Booking.find().populate('service').sort({ createdAt: -1 }).limit(10),
+    ])
 
-  const monthRevenue = monthBookings.reduce((sum, b) => sum + Number(b.totalPrice), 0)
-  res.json({ stats: { todayBookings, upcomingBookings, monthRevenue, totalClients, unreadInquiries }, recentBookings })
-}
+  res.json({
+    stats: {
+      todayBookings,
+      upcomingBookings,
+      monthRevenue: revenue[0]?.total ?? 0,
+      totalClients,
+      unreadInquiries,
+    },
+    recentBookings: recentBookings.map((b) => b.toJSON()),
+  })
+})
 
-export const getSettings = async (req, res) => {
-  const settings = await prisma.siteSetting.findMany()
-  const map = Object.fromEntries(settings.map(s => [s.key, s.value]))
-  res.json({ settings: map })
-}
+// ─── SITE SETTINGS ───────────────────────────────────────────────────────────
+const SETTING_KEY = /^[a-z0-9_]{1,64}$/
 
-export const updateSettings = async (req, res) => {
+export const getSettings = asyncHandler(async (req, res) => {
+  const settings = await SiteSetting.find().lean()
+  res.json({ settings: Object.fromEntries(settings.map((s) => [s.key, s.value])) })
+})
+
+export const updateSettings = asyncHandler(async (req, res) => {
   const { settings } = req.body
-  const updates = await Promise.all(
-    Object.entries(settings).map(([key, value]) =>
-      prisma.siteSetting.upsert({
-        where: { key },
-        update: { value },
-        create: { key, value },
-      })
-    )
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+    throw ApiError.badRequest('`settings` must be an object')
+  }
+
+  // Own properties only, with a strict key shape — the keys come straight from
+  // a request body and are used to build database writes.
+  const entries = Object.entries(settings).filter(([key]) => SETTING_KEY.test(key))
+  if (!entries.length) throw ApiError.badRequest('No valid settings supplied')
+
+  await SiteSetting.bulkWrite(
+    entries.map(([key, value]) => ({
+      updateOne: {
+        filter: { key },
+        update: { $set: { value: String(value ?? '') } },
+        upsert: true,
+      },
+    })),
   )
-  res.json({ message: 'Settings updated', count: updates.length })
-}
+
+  const updated = await SiteSetting.find().lean()
+  res.json({
+    message: 'Settings updated',
+    settings: Object.fromEntries(updated.map((s) => [s.key, s.value])),
+  })
+})
+
+/** Public subset — the footer/contact page needs these without a login. */
+export const getPublicSettings = asyncHandler(async (req, res) => {
+  const settings = await SiteSetting.find({
+    key: { $regex: /^studio_/ },
+  }).lean()
+
+  res.json({ settings: Object.fromEntries(settings.map((s) => [s.key, s.value])) })
+})

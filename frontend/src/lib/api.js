@@ -1,107 +1,134 @@
-// src/lib/api.js — Axios API client
+// src/lib/api.js — Axios client and typed-ish endpoint helpers.
 import axios from 'axios'
 
+export const TOKEN_KEY = 'pwps_token'
+export const USER_KEY = 'pwps_user'
+
+// In production this points at the Render service (VITE_API_URL); in dev it
+// falls back to /api, which Vite proxies to the local backend.
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || '/api',
-  timeout: 30000,
+  timeout: 30_000,
 })
 
-// Attach JWT token to every request
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('pwps_token')
+  const token = localStorage.getItem(TOKEN_KEY)
   if (token) config.headers.Authorization = `Bearer ${token}`
   return config
 })
 
-// Handle 401 globally
 api.interceptors.response.use(
   (res) => res,
-  (err) => {
-    if (err.response?.status === 401) {
-      localStorage.removeItem('pwps_token')
-      localStorage.removeItem('pwps_user')
-      // Don't redirect if already on auth pages
-      if (!window.location.pathname.startsWith('/auth')) {
-        window.location.href = '/auth/login'
+  (error) => {
+    // An expired or revoked token: clear it and send the user to sign in.
+    // A 403 is a *permissions* failure, not an auth failure, so it is left alone.
+    if (error.response?.status === 401) {
+      localStorage.removeItem(TOKEN_KEY)
+      localStorage.removeItem(USER_KEY)
+      const { pathname } = window.location
+      if (!pathname.startsWith('/auth')) {
+        window.location.assign(`/auth/login?next=${encodeURIComponent(pathname)}`)
       }
     }
-    return Promise.reject(err)
-  }
+    return Promise.reject(error)
+  },
 )
+
+/** Pull a human-readable message out of an axios error. */
+export const apiErrorMessage = (error, fallback = 'Something went wrong. Please try again.') => {
+  const data = error?.response?.data
+  if (data?.details?.length) return data.details[0].message
+  if (data?.error) return data.error
+  if (error?.code === 'ECONNABORTED') return 'The request timed out. Please try again.'
+  if (!error?.response) return 'Cannot reach the server. Check your connection.'
+  return fallback
+}
 
 export default api
 
-// ─── API HELPERS ─────────────────────────────────────────────────────────────
+// ─── ENDPOINTS ───────────────────────────────────────────────────────────────
+// Each helper returns the response body directly, so callers don't repeat `.data`.
+const get = (url, config) => api.get(url, config).then((r) => r.data)
+const post = (url, body, config) => api.post(url, body, config).then((r) => r.data)
+const put = (url, body, config) => api.put(url, body, config).then((r) => r.data)
+const del = (url) => api.delete(url).then((r) => r.data)
 
 export const authAPI = {
-  register: (data) => api.post('/auth/register', data),
-  login:    (data) => api.post('/auth/login', data),
-  me:       ()     => api.get('/auth/me'),
-  update:   (data) => api.put('/auth/me', data),
-  changePassword: (data) => api.put('/auth/me/password', data),
+  register: (data) => post('/auth/register', data),
+  login: (data) => post('/auth/login', data),
+  me: () => get('/auth/me'),
+  update: (data) => put('/auth/me', data),
+  changePassword: (data) => put('/auth/me/password', data),
 }
 
 export const bookingAPI = {
-  getSlots:     (date)       => api.get(`/bookings/slots/${date}`),
-  create:       (data)       => api.post('/bookings', data),
-  getByRef:     (ref)        => api.get(`/bookings/ref/${ref}`),
-  getMine:      ()           => api.get('/bookings/mine'),
-  adminGetAll:  (params)     => api.get('/bookings/admin', { params }),
-  adminUpdate:  (id, data)   => api.put(`/bookings/admin/${id}/status`, data),
+  getSlots: (date) => get(`/bookings/slots/${date}`),
+  create: (data) => post('/bookings', data),
+  getByRef: (ref) => get(`/bookings/ref/${ref}`),
+  getMine: () => get('/bookings/mine'),
+  adminGetAll: (params) => get('/bookings/admin', { params }),
+  adminUpdate: (id, data) => put(`/bookings/admin/${id}/status`, data),
 }
 
 export const serviceAPI = {
-  getAll:   ()     => api.get('/services'),
-  getBySlug:(slug) => api.get(`/services/${slug}`),
-  adminAll: ()     => api.get('/services/admin/all'),
-  create:   (data) => api.post('/services', data),
-  update:   (id, data) => api.put(`/services/${id}`, data),
-  delete:   (id)   => api.delete(`/services/${id}`),
+  getAll: () => get('/services'),
+  getBySlug: (slug) => get(`/services/${slug}`),
+  adminAll: () => get('/services/admin/all'),
+  create: (data) => post('/services', data),
+  update: (id, data) => put(`/services/${id}`, data),
+  remove: (id) => del(`/services/${id}`),
 }
 
 export const galleryAPI = {
-  getCategories:      ()     => api.get('/gallery/categories'),
-  adminGetCategories: ()     => api.get('/gallery/admin/categories'),
-  getFeatured:    ()     => api.get('/gallery/featured'),
-  getCategory:    (slug) => api.get(`/gallery/category/${slug}`),
-  upload:         (formData) => api.post('/gallery/upload', formData, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-    onUploadProgress: (e) => e,
-  }),
-  updateMedia:    (id, data)  => api.put(`/gallery/media/${id}`, data),
-  deleteMedia:    (id)        => api.delete(`/gallery/media/${id}`),
-  createCategory: (data)      => api.post('/gallery/categories', data),
-  updateCategory: (id, data)  => api.put(`/gallery/categories/${id}`, data),
+  getCategories: () => get('/gallery/categories'),
+  adminGetCategories: () => get('/gallery/admin/categories'),
+  getFeatured: () => get('/gallery/featured'),
+  getCategory: (slug) => get(`/gallery/category/${slug}`),
+  upload: (formData, onUploadProgress) =>
+    post('/gallery/upload', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 180_000, // large videos
+      onUploadProgress,
+    }),
+  updateMedia: (id, data) => put(`/gallery/media/${id}`, data),
+  deleteMedia: (id) => del(`/gallery/media/${id}`),
+  createCategory: (data) => post('/gallery/categories', data),
+  updateCategory: (id, data) => put(`/gallery/categories/${id}`, data),
+  deleteCategory: (id) => del(`/gallery/categories/${id}`),
 }
 
 export const blogAPI = {
-  getPosts:    (params) => api.get('/blog', { params }),
-  getBySlug:   (slug)   => api.get(`/blog/${slug}`),
-  adminAll:    ()       => api.get('/blog/admin/all'),
-  create:      (data)   => api.post('/blog', data),
-  update:      (id, d)  => api.put(`/blog/${id}`, d),
-  delete:      (id)     => api.delete(`/blog/${id}`),
+  getPosts: (params) => get('/blog', { params }),
+  getTags: () => get('/blog/tags'),
+  getBySlug: (slug) => get(`/blog/${slug}`),
+  adminAll: () => get('/blog/admin/all'),
+  adminGetById: (id) => get(`/blog/admin/${id}`),
+  create: (data) => post('/blog', data),
+  update: (id, data) => put(`/blog/${id}`, data),
+  remove: (id) => del(`/blog/${id}`),
 }
 
 export const inquiryAPI = {
-  submit:   (data)   => api.post('/inquiries', data),
-  adminAll: (params) => api.get('/inquiries', { params }),
-  markRead: (id)     => api.put(`/inquiries/${id}/read`),
+  submit: (data) => post('/inquiries', data),
+  adminAll: (params) => get('/inquiries', { params }),
+  markRead: (id) => put(`/inquiries/${id}/read`),
+  remove: (id) => del(`/inquiries/${id}`),
 }
 
 export const availabilityAPI = {
-  getHours:           ()     => api.get('/availability/hours'),
-  updateHours:        (data) => api.put('/availability/hours', data),
-  getBlocked:         ()     => api.get('/availability/blocked'),
-  addBlocked:         (data) => api.post('/availability/blocked', data),
-  removeBlocked:      (id)   => api.delete(`/availability/blocked/${id}`),
-  getPriceOverrides:  (date) => api.get(`/availability/price-overrides/${date}`),
-  setPriceOverride:   (data) => api.post('/availability/price-overrides', data),
-  deletePriceOverride:(id)   => api.delete(`/availability/price-overrides/${id}`),
+  getHours: () => get('/availability/hours'),
+  updateHours: (data) => put('/availability/hours', data),
+  getBlocked: () => get('/availability/blocked'),
+  addBlocked: (data) => post('/availability/blocked', data),
+  removeBlocked: (id) => del(`/availability/blocked/${id}`),
+  getPriceOverrides: (date) => get(`/availability/price-overrides/${date}`),
+  setPriceOverride: (data) => post('/availability/price-overrides', data),
+  deletePriceOverride: (id) => del(`/availability/price-overrides/${id}`),
 }
 
 export const adminAPI = {
-  getDashboard: () => api.get('/admin/dashboard'),
-  getSettings:  () => api.get('/admin/settings'),
-  updateSettings: (data) => api.put('/admin/settings', { settings: data }),
+  getDashboard: () => get('/admin/dashboard'),
+  getSettings: () => get('/admin/settings'),
+  getPublicSettings: () => get('/admin/public-settings'),
+  updateSettings: (settings) => put('/admin/settings', { settings }),
 }

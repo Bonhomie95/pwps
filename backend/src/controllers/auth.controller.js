@@ -1,84 +1,91 @@
 // src/controllers/auth.controller.js
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
-import { validationResult } from 'express-validator'
-import prisma from '../config/db.js'
+import { env } from '../config/env.js'
+import { User } from '../models/index.js'
+import ApiError from '../utils/ApiError.js'
+import asyncHandler from '../utils/asyncHandler.js'
+
+const BCRYPT_ROUNDS = 12
 
 const generateToken = (userId) =>
-  jwt.sign({ userId }, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRES_IN || '7d' })
+  jwt.sign({ userId: userId.toString() }, env.JWT_SECRET, { expiresIn: env.JWT_EXPIRES_IN })
 
-export const register = async (req, res) => {
-  const errors = validationResult(req)
-  if (!errors.isEmpty()) return res.status(422).json({ errors: errors.array() })
+/** A user document as the client should see it — never includes the hash. */
+const publicUser = (user) => {
+  const { passwordHash: _hash, ...safe } = user.toJSON()
+  return safe
+}
 
+export const register = asyncHandler(async (req, res) => {
   const { email, password, firstName, lastName, phone } = req.body
-  try {
-    const exists = await prisma.user.findUnique({ where: { email } })
-    if (exists) return res.status(409).json({ error: 'Email already registered' })
 
-    const passwordHash = await bcrypt.hash(password, 12)
-    const user = await prisma.user.create({
-      data: { email, passwordHash, firstName, lastName, phone, isVerified: true },
-      select: { id: true, email: true, firstName: true, lastName: true, phone: true, role: true, createdAt: true },
-    })
-    const token = generateToken(user.id)
-    res.status(201).json({ user, token })
-  } catch (err) {
-    console.error(err)
-    res.status(500).json({ error: 'Registration failed' })
-  }
-}
+  const exists = await User.exists({ email })
+  if (exists) throw ApiError.conflict('Email already registered')
 
-export const login = async (req, res) => {
-  const errors = validationResult(req)
-  if (!errors.isEmpty()) return res.status(422).json({ errors: errors.array() })
+  const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS)
+  const user = await User.create({
+    email,
+    passwordHash,
+    firstName,
+    lastName,
+    phone: phone || null,
+    isVerified: true,
+  })
 
+  res.status(201).json({ user: publicUser(user), token: generateToken(user._id) })
+})
+
+export const login = asyncHandler(async (req, res) => {
   const { email, password } = req.body
-  try {
-    const user = await prisma.user.findUnique({ where: { email } })
-    if (!user) return res.status(401).json({ error: 'Invalid email or password' })
 
-    const valid = await bcrypt.compare(password, user.passwordHash)
-    if (!valid) return res.status(401).json({ error: 'Invalid email or password' })
+  const user = await User.findOne({ email }).select('+passwordHash')
+  // Compare against a dummy hash when the user is missing so that a wrong email
+  // and a wrong password take the same amount of time.
+  const hash = user?.passwordHash ?? '$2a$12$invalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidin'
+  const valid = await bcrypt.compare(password, hash)
 
-    const token = generateToken(user.id)
-    const { passwordHash, ...safeUser } = user
-    res.json({ user: safeUser, token })
-  } catch (err) {
-    console.error(err)
-    res.status(500).json({ error: 'Login failed' })
-  }
-}
+  if (!user || !valid) throw ApiError.unauthorized('Invalid email or password')
 
-export const getProfile = async (req, res) => {
-  const { passwordHash, ...safeUser } = req.user
-  res.json({ user: safeUser })
-}
+  res.json({ user: publicUser(user), token: generateToken(user._id) })
+})
 
-export const updateProfile = async (req, res) => {
+export const getProfile = asyncHandler(async (req, res) => {
+  res.json({ user: publicUser(req.user) })
+})
+
+export const updateProfile = asyncHandler(async (req, res) => {
   const { firstName, lastName, phone } = req.body
-  try {
-    const user = await prisma.user.update({
-      where: { id: req.user.id },
-      data: { firstName, lastName, phone },
-      select: { id: true, email: true, firstName: true, lastName: true, phone: true, role: true },
-    })
-    res.json({ user })
-  } catch (err) {
-    res.status(500).json({ error: 'Update failed' })
-  }
-}
 
-export const changePassword = async (req, res) => {
+  const user = await User.findByIdAndUpdate(
+    req.user._id,
+    // Only touch fields the client actually sent.
+    Object.fromEntries(
+      Object.entries({ firstName, lastName, phone }).filter(([, v]) => v !== undefined),
+    ),
+    { new: true, runValidators: true },
+  )
+  if (!user) throw ApiError.notFound('User not found')
+
+  res.json({ user: publicUser(user) })
+})
+
+export const changePassword = asyncHandler(async (req, res) => {
   const { currentPassword, newPassword } = req.body
-  try {
-    const valid = await bcrypt.compare(currentPassword, req.user.passwordHash)
-    if (!valid) return res.status(400).json({ error: 'Current password is incorrect' })
 
-    const passwordHash = await bcrypt.hash(newPassword, 12)
-    await prisma.user.update({ where: { id: req.user.id }, data: { passwordHash } })
-    res.json({ message: 'Password updated successfully' })
-  } catch (err) {
-    res.status(500).json({ error: 'Password change failed' })
+  if (!newPassword || newPassword.length < 8) {
+    throw ApiError.badRequest('New password must be at least 8 characters')
   }
-}
+
+  // req.user comes from the auth middleware without the hash, so re-read it.
+  const user = await User.findById(req.user._id).select('+passwordHash')
+  if (!user) throw ApiError.notFound('User not found')
+
+  const valid = await bcrypt.compare(currentPassword ?? '', user.passwordHash)
+  if (!valid) throw ApiError.badRequest('Current password is incorrect')
+
+  user.passwordHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS)
+  await user.save()
+
+  res.json({ message: 'Password updated successfully' })
+})

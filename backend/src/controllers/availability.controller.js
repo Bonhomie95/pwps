@@ -1,59 +1,103 @@
 // src/controllers/availability.controller.js
-import prisma from '../config/db.js'
+import { BlockedDate, SlotPriceOverride, WorkingHours } from '../models/index.js'
+import ApiError from '../utils/ApiError.js'
+import asyncHandler from '../utils/asyncHandler.js'
+import { startOfUTCDay } from '../utils/date.js'
 
-export const getWorkingHours = async (req, res) => {
-  const hours = await prisma.workingHours.findMany({ orderBy: { dayOfWeek: 'asc' } })
-  res.json({ hours })
-}
+// ─── WORKING HOURS ───────────────────────────────────────────────────────────
+export const getWorkingHours = asyncHandler(async (req, res) => {
+  const hours = await WorkingHours.find().sort({ dayOfWeek: 1 })
+  res.json({ hours: hours.map((h) => h.toJSON()) })
+})
 
-export const updateWorkingHours = async (req, res) => {
+export const updateWorkingHours = asyncHandler(async (req, res) => {
   const { hours } = req.body
-  const updates = await Promise.all(
-    hours.map(h => prisma.workingHours.upsert({
-      where: { dayOfWeek: h.dayOfWeek },
-      update: { isOpen: h.isOpen, openTime: h.openTime, closeTime: h.closeTime },
-      create: h,
-    }))
-  )
-  res.json({ hours: updates })
-}
+  if (!Array.isArray(hours)) throw ApiError.badRequest('`hours` must be an array')
 
-export const getBlockedDates = async (req, res) => {
-  const blocked = await prisma.blockedDate.findMany({ orderBy: { date: 'asc' } })
-  res.json({ blocked })
-}
-
-export const addBlockedDate = async (req, res) => {
-  const { date, reason } = req.body
-  const d = new Date(date); d.setHours(0, 0, 0, 0)
-  const blocked = await prisma.blockedDate.create({ data: { date: d, reason } })
-  res.status(201).json({ blocked })
-}
-
-export const removeBlockedDate = async (req, res) => {
-  await prisma.blockedDate.delete({ where: { id: req.params.id } })
-  res.json({ message: 'Date unblocked' })
-}
-
-export const getSlotPriceOverrides = async (req, res) => {
-  const { date } = req.params
-  const d = new Date(date); d.setHours(0, 0, 0, 0)
-  const overrides = await prisma.slotPriceOverride.findMany({ where: { date: d } })
-  res.json({ overrides })
-}
-
-export const setSlotPriceOverride = async (req, res) => {
-  const { date, startTime, price, note } = req.body
-  const d = new Date(date); d.setHours(0, 0, 0, 0)
-  const override = await prisma.slotPriceOverride.upsert({
-    where: { date_startTime: { date: d, startTime } },
-    update: { price, note },
-    create: { date: d, startTime, price, note },
+  const operations = hours.map((h) => {
+    const dayOfWeek = Number(h.dayOfWeek)
+    if (!Number.isInteger(dayOfWeek) || dayOfWeek < 0 || dayOfWeek > 6) {
+      throw ApiError.badRequest(`Invalid dayOfWeek: ${h.dayOfWeek}`)
+    }
+    return {
+      updateOne: {
+        filter: { dayOfWeek },
+        update: {
+          $set: {
+            isOpen: Boolean(h.isOpen),
+            openTime: h.openTime,
+            closeTime: h.closeTime,
+          },
+        },
+        upsert: true,
+      },
+    }
   })
-  res.json({ override })
-}
 
-export const deleteSlotPriceOverride = async (req, res) => {
-  await prisma.slotPriceOverride.delete({ where: { id: req.params.id } })
+  if (operations.length) await WorkingHours.bulkWrite(operations)
+
+  const updated = await WorkingHours.find().sort({ dayOfWeek: 1 })
+  res.json({ hours: updated.map((h) => h.toJSON()) })
+})
+
+// ─── BLOCKED DATES ───────────────────────────────────────────────────────────
+export const getBlockedDates = asyncHandler(async (req, res) => {
+  const blocked = await BlockedDate.find().sort({ date: 1 })
+  res.json({ blocked: blocked.map((b) => b.toJSON()) })
+})
+
+export const addBlockedDate = asyncHandler(async (req, res) => {
+  const date = startOfUTCDay(req.body.date)
+  if (!date) throw ApiError.badRequest('Invalid date')
+
+  // Idempotent: blocking an already-blocked date just updates the reason.
+  const blocked = await BlockedDate.findOneAndUpdate(
+    { date },
+    { $set: { reason: req.body.reason || null }, $setOnInsert: { date } },
+    { new: true, upsert: true, setDefaultsOnInsert: true },
+  )
+
+  res.status(201).json({ blocked: blocked.toJSON() })
+})
+
+export const removeBlockedDate = asyncHandler(async (req, res) => {
+  const blocked = await BlockedDate.findByIdAndDelete(req.params.id)
+  if (!blocked) throw ApiError.notFound('Blocked date not found')
+  res.json({ message: 'Date unblocked' })
+})
+
+// ─── SLOT PRICE OVERRIDES ────────────────────────────────────────────────────
+export const getSlotPriceOverrides = asyncHandler(async (req, res) => {
+  const date = startOfUTCDay(req.params.date)
+  if (!date) throw ApiError.badRequest('Invalid date')
+
+  const overrides = await SlotPriceOverride.find({ date }).sort({ startTime: 1 })
+  res.json({ overrides: overrides.map((o) => o.toJSON()) })
+})
+
+export const setSlotPriceOverride = asyncHandler(async (req, res) => {
+  const { startTime, price, note } = req.body
+
+  const date = startOfUTCDay(req.body.date)
+  if (!date) throw ApiError.badRequest('Invalid date')
+  if (!/^\d{2}:00$/.test(String(startTime ?? ''))) {
+    throw ApiError.badRequest('startTime must be an hour, e.g. "13:00"')
+  }
+  if (!Number.isFinite(Number(price)) || Number(price) < 0) {
+    throw ApiError.badRequest('Price must be a positive number')
+  }
+
+  const override = await SlotPriceOverride.findOneAndUpdate(
+    { date, startTime },
+    { $set: { price: Number(price), note: note || null } },
+    { new: true, upsert: true, setDefaultsOnInsert: true },
+  )
+
+  res.json({ override: override.toJSON() })
+})
+
+export const deleteSlotPriceOverride = asyncHandler(async (req, res) => {
+  const override = await SlotPriceOverride.findByIdAndDelete(req.params.id)
+  if (!override) throw ApiError.notFound('Override not found')
   res.json({ message: 'Override removed' })
-}
+})

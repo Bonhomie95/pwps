@@ -1,142 +1,186 @@
 // src/controllers/gallery.controller.js
-import { v2 as cloudinary } from 'cloudinary'
+import mongoose from 'mongoose'
 import slugify from 'slugify'
-import prisma from '../config/db.js'
+import { Category, MediaItem } from '../models/index.js'
+import { deriveThumbnail, destroyAsset, uploadBuffer } from '../services/cloudinary.service.js'
+import ApiError from '../utils/ApiError.js'
+import asyncHandler from '../utils/asyncHandler.js'
 
-cloudinary.config({
-  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-  api_key: process.env.CLOUDINARY_API_KEY,
-  api_secret: process.env.CLOUDINARY_API_SECRET,
+const toSlug = (name) => slugify(name, { lower: true, strict: true })
+
+/**
+ * Attach `mediaCount` to categories with a single grouped query, rather than
+ * one count per category.
+ */
+const withMediaCounts = async (categories) => {
+  if (!categories.length) return []
+
+  const counts = await MediaItem.aggregate([
+    { $match: { category: { $in: categories.map((c) => c._id) } } },
+    { $group: { _id: '$category', count: { $sum: 1 } } },
+  ])
+  const countBy = new Map(counts.map((c) => [c._id.toString(), c.count]))
+
+  return categories.map((category) => ({
+    ...category.toJSON(),
+    mediaCount: countBy.get(category._id.toString()) ?? 0,
+  }))
+}
+
+// ─── PUBLIC ──────────────────────────────────────────────────────────────────
+export const getCategories = asyncHandler(async (req, res) => {
+  const categories = await Category.find({ isActive: true }).sort({ sortOrder: 1, name: 1 })
+  res.json({ categories: await withMediaCounts(categories) })
 })
 
-// ─── CATEGORIES ──────────────────────────────────────────────────────────────
-export const getCategories = async (req, res) => {
-  const categories = await prisma.category.findMany({
-    where: { isActive: true },
-    orderBy: { sortOrder: 'asc' },
-    include: { _count: { select: { media: true } } },
-  })
-  res.json({ categories })
-}
+export const getCategoryWithMedia = asyncHandler(async (req, res) => {
+  const category = await Category.findOne({ slug: req.params.slug })
+  if (!category) throw ApiError.notFound('Category not found')
 
-export const getCategoryWithMedia = async (req, res) => {
-  const { slug } = req.params
-  const category = await prisma.category.findUnique({
-    where: { slug },
-    include: {
-      media: {
-        orderBy: [{ isFeatured: 'desc' }, { sortOrder: 'asc' }, { createdAt: 'desc' }],
-      },
-    },
+  const media = await MediaItem.find({ category: category._id }).sort({
+    isFeatured: -1,
+    sortOrder: 1,
+    createdAt: -1,
   })
-  if (!category) return res.status(404).json({ error: 'Category not found' })
-  res.json({ category })
-}
 
-export const getFeaturedMedia = async (req, res) => {
-  const media = await prisma.mediaItem.findMany({
-    where: { isFeatured: true },
-    include: { category: true },
-    orderBy: { sortOrder: 'asc' },
-    take: 20,
-  })
-  res.json({ media })
-}
+  res.json({ category: { ...category.toJSON(), media: media.map((m) => m.toJSON()) } })
+})
 
-// ─── ADMIN: UPLOAD MEDIA ──────────────────────────────────────────────────────
-export const uploadMedia = async (req, res) => {
+export const getFeaturedMedia = asyncHandler(async (req, res) => {
+  const media = await MediaItem.find({ isFeatured: true })
+    .populate('category')
+    .sort({ sortOrder: 1, createdAt: -1 })
+    .limit(20)
+
+  res.json({ media: media.map((m) => m.toJSON()) })
+})
+
+// ─── ADMIN: MEDIA ────────────────────────────────────────────────────────────
+export const uploadMedia = asyncHandler(async (req, res) => {
+  if (!req.file) throw ApiError.badRequest('No file provided')
+
+  const { categoryId, caption, altText, isFeatured, sortOrder } = req.body
+  if (!mongoose.isValidObjectId(categoryId)) throw ApiError.badRequest('Invalid category')
+
+  const category = await Category.findById(categoryId)
+  if (!category) throw ApiError.notFound('Category not found')
+
+  const isVideo = req.file.mimetype.startsWith('video')
+  const result = await uploadBuffer(req.file.buffer, { mimetype: req.file.mimetype })
+
+  let mediaItem
   try {
-    if (!req.file) return res.status(400).json({ error: 'No file provided' })
-
-    const { categoryId, caption, altText, isFeatured, sortOrder } = req.body
-
-    const category = await prisma.category.findUnique({ where: { id: categoryId } })
-    if (!category) return res.status(404).json({ error: 'Category not found' })
-
-    // File already uploaded to Cloudinary by multer-storage-cloudinary
-    const { public_id, secure_url, resource_type, thumbnail_url } = req.file
-
-    const mediaItem = await prisma.mediaItem.create({
-      data: {
-        categoryId,
-        type: resource_type === 'video' ? 'VIDEO' : 'IMAGE',
-        cloudinaryId: public_id,
-        url: secure_url,
-        thumbnailUrl: thumbnail_url || (resource_type === 'video'
-          ? secure_url.replace('/upload/', '/upload/w_400,h_300,c_fill,so_0/').replace(/\.[^.]+$/, '.jpg')
-          : secure_url.replace('/upload/', '/upload/w_400,h_300,c_fill/')),
-        caption,
-        altText,
-        isFeatured: isFeatured === 'true',
-        sortOrder: parseInt(sortOrder) || 0,
-      },
-      include: { category: true },
+    mediaItem = await MediaItem.create({
+      category: category._id,
+      type: isVideo ? 'VIDEO' : 'IMAGE',
+      cloudinaryId: result.public_id,
+      url: result.secure_url,
+      thumbnailUrl: deriveThumbnail(result.secure_url, isVideo),
+      caption: caption || null,
+      altText: altText || null,
+      isFeatured: isFeatured === 'true' || isFeatured === true,
+      sortOrder: Number.parseInt(sortOrder, 10) || 0,
     })
-
-    // Update category cover if none set
-    if (!category.coverImage) {
-      await prisma.category.update({
-        where: { id: categoryId },
-        data: { coverImage: secure_url },
-      })
-    }
-
-    res.status(201).json({ mediaItem })
   } catch (err) {
-    console.error(err)
-    res.status(500).json({ error: 'Upload failed' })
+    // Don't leave an orphaned asset in Cloudinary if the DB write fails.
+    await destroyAsset(result.public_id, { isVideo }).catch(() => {})
+    throw err
   }
-}
 
-// ─── ADMIN: DELETE MEDIA ──────────────────────────────────────────────────────
-export const deleteMedia = async (req, res) => {
-  const { id } = req.params
-  try {
-    const media = await prisma.mediaItem.findUnique({ where: { id } })
-    if (!media) return res.status(404).json({ error: 'Media not found' })
-    // Delete from Cloudinary
-    await cloudinary.uploader.destroy(media.cloudinaryId, {
-      resource_type: media.type === 'VIDEO' ? 'video' : 'image'
-    })
-    await prisma.mediaItem.delete({ where: { id } })
-    res.json({ message: 'Media deleted' })
-  } catch (err) {
-    res.status(500).json({ error: 'Delete failed' })
+  // First upload into an empty category becomes its cover image.
+  if (!category.coverImage) {
+    category.coverImage = result.secure_url
+    await category.save()
   }
-}
 
-// ─── ADMIN: UPDATE MEDIA ──────────────────────────────────────────────────────
-export const updateMedia = async (req, res) => {
-  const { id } = req.params
+  await mediaItem.populate('category')
+  res.status(201).json({ mediaItem: mediaItem.toJSON() })
+})
+
+export const updateMedia = asyncHandler(async (req, res) => {
   const { caption, altText, isFeatured, sortOrder } = req.body
-  const media = await prisma.mediaItem.update({
-    where: { id },
-    data: { caption, altText, isFeatured, sortOrder: parseInt(sortOrder) || 0 },
-  })
-  res.json({ media })
-}
 
-// ─── ADMIN: CATEGORY CRUD ─────────────────────────────────────────────────────
-export const createCategory = async (req, res) => {
+  const update = {}
+  if (caption !== undefined) update.caption = caption
+  if (altText !== undefined) update.altText = altText
+  if (isFeatured !== undefined) update.isFeatured = isFeatured === 'true' || isFeatured === true
+  if (sortOrder !== undefined) update.sortOrder = Number.parseInt(sortOrder, 10) || 0
+
+  const media = await MediaItem.findByIdAndUpdate(req.params.id, update, {
+    new: true,
+    runValidators: true,
+  })
+  if (!media) throw ApiError.notFound('Media not found')
+
+  res.json({ media: media.toJSON() })
+})
+
+export const deleteMedia = asyncHandler(async (req, res) => {
+  const media = await MediaItem.findById(req.params.id)
+  if (!media) throw ApiError.notFound('Media not found')
+
+  // Remove the remote asset first; if that fails we keep the record so the
+  // orphan stays discoverable rather than silently billing storage forever.
+  await destroyAsset(media.cloudinaryId, { isVideo: media.type === 'VIDEO' })
+  await media.deleteOne()
+
+  res.json({ message: 'Media deleted' })
+})
+
+// ─── ADMIN: CATEGORIES ───────────────────────────────────────────────────────
+export const adminGetCategories = asyncHandler(async (req, res) => {
+  const categories = await Category.find().sort({ sortOrder: 1, name: 1 })
+  res.json({ categories: await withMediaCounts(categories) })
+})
+
+export const createCategory = asyncHandler(async (req, res) => {
   const { name, description, sortOrder } = req.body
-  const slug = slugify(name, { lower: true, strict: true })
-  const category = await prisma.category.create({ data: { name, slug, description, sortOrder: parseInt(sortOrder) || 0 } })
-  res.status(201).json({ category })
-}
+  if (!name?.trim()) throw ApiError.badRequest('Category name is required')
 
-export const updateCategory = async (req, res) => {
-  const { id } = req.params
-  const { name, description, sortOrder, isActive, coverImage } = req.body
-  const data = { description, sortOrder: parseInt(sortOrder) || undefined, isActive, coverImage }
-  if (name) { data.name = name; data.slug = slugify(name, { lower: true, strict: true }) }
-  const category = await prisma.category.update({ where: { id }, data })
-  res.json({ category })
-}
-
-export const adminGetCategories = async (req, res) => {
-  const categories = await prisma.category.findMany({
-    orderBy: { sortOrder: 'asc' },
-    include: { _count: { select: { media: true } } },
+  const category = await Category.create({
+    name: name.trim(),
+    slug: toSlug(name),
+    description: description || null,
+    sortOrder: Number.parseInt(sortOrder, 10) || 0,
   })
-  res.json({ categories })
-}
+
+  res.status(201).json({ category: { ...category.toJSON(), mediaCount: 0 } })
+})
+
+export const updateCategory = asyncHandler(async (req, res) => {
+  const { name, description, sortOrder, isActive, coverImage } = req.body
+
+  const update = {}
+  if (name !== undefined) {
+    update.name = name
+    update.slug = toSlug(name)
+  }
+  if (description !== undefined) update.description = description
+  if (coverImage !== undefined) update.coverImage = coverImage
+  if (isActive !== undefined) update.isActive = Boolean(isActive)
+  // parseInt(...) || undefined previously turned an explicit 0 into "no change".
+  if (sortOrder !== undefined) update.sortOrder = Number.parseInt(sortOrder, 10) || 0
+
+  const category = await Category.findByIdAndUpdate(req.params.id, update, {
+    new: true,
+    runValidators: true,
+  })
+  if (!category) throw ApiError.notFound('Category not found')
+
+  res.json({ category: category.toJSON() })
+})
+
+export const deleteCategory = asyncHandler(async (req, res) => {
+  const category = await Category.findById(req.params.id)
+  if (!category) throw ApiError.notFound('Category not found')
+
+  const mediaCount = await MediaItem.countDocuments({ category: category._id })
+  if (mediaCount > 0) {
+    throw ApiError.conflict(
+      `This category still holds ${mediaCount} item(s). Delete or move them first.`,
+    )
+  }
+
+  await category.deleteOne()
+  res.json({ message: 'Category deleted' })
+})

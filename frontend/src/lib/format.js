@@ -1,0 +1,40 @@
+// src/lib/format.js — shared formatting so currency and dates read the same
+// everywhere (they were hand-rolled per page before).
+import { format, parseISO } from 'date-fns'
+
+export const naira = (amount) => `₦${Number(amount || 0).toLocaleString('en-NG')}`
+
+const toDate = (value) => (typeof value === 'string' ? parseISO(value) : new Date(value))
+
+/**
+ * Booking dates are stored at UTC midnight. Formatting them in the browser's
+ * local zone can render the previous day west of UTC, so read UTC parts.
+ */
+export const formatBookingDate = (value, pattern = 'EEEE, d MMMM yyyy') => {
+  if (!value) return ''
+  const utc = toDate(value)
+  const local = new Date(utc.getUTCFullYear(), utc.getUTCMonth(), utc.getUTCDate())
+  return format(local, pattern)
+}
+
+export const formatDateTime = (value, pattern = 'd MMM yyyy, HH:mm') => {
+  if (!value) return ''
+  return format(toDate(value), pattern)
+}
+
+export const formatDate = (value, pattern = 'd MMM yyyy') => {
+  if (!value) return ''
+  return format(toDate(value), pattern)
+}
+
+/** "13:00" -> "1:00 PM" */
+export const formatTime = (time) => {
+  const [h] = String(time).split(':').map(Number)
+  if (Number.isNaN(h)) return time
+  const suffix = h >= 12 ? 'PM' : 'AM'
+  const hour = h % 12 === 0 ? 12 : h % 12
+  return `${hour}:00 ${suffix}`
+}
+
+export const initials = (first = '', last = '') =>
+  `${first.charAt(0)}${last.charAt(0)}`.toUpperCase() || '?'

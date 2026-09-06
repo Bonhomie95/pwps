@@ -1,82 +1,145 @@
 // src/pages/BlogPage.jsx
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, keepPreviousData } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { format } from 'date-fns'
-import { Camera, ArrowRight } from 'lucide-react'
+import { ArrowRight, Camera } from 'lucide-react'
 import { blogAPI } from '../lib/api'
+import { formatDate } from '../lib/format'
+import PageMeta from '../components/ui/PageMeta'
+import { PageLoader } from '../components/ui/Spinner'
+import EmptyState from '../components/ui/EmptyState'
 
 export default function BlogPage() {
   const [page, setPage] = useState(1)
-  const { data, isLoading } = useQuery({
+
+  const { data, isPending } = useQuery({
     queryKey: ['blog-posts', page],
-    queryFn: () => blogAPI.getPosts({ page, limit: 9 }).then(r => r.data),
+    queryFn: () => blogAPI.getPosts({ page, limit: 9 }),
+    // Keep the previous page visible while the next loads, so pagination
+    // doesn't flash an empty grid.
+    placeholderData: keepPreviousData,
   })
-  const posts = data?.posts || []
+
+  const posts = data?.posts ?? []
+  const totalPages = data?.totalPages ?? 1
 
   return (
-    <div style={{ paddingTop: 100 }}>
+    <div className="pt-25">
+      <PageMeta
+        title="Stories & Insights"
+        description="Behind-the-scenes stories, shoot breakdowns and photography tips from the Prince White Photography Studio team in Lagos."
+      />
+
       <section className="section-sm">
-        <div className="container">
+        <div className="container-page">
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
-            <span className="badge badge-gold" style={{ marginBottom: 16 }}>Behind the Lens</span>
-            <h1 className="display" style={{ fontSize: 'clamp(40px, 6vw, 72px)' }}>Stories & <em style={{ color: 'var(--gold)' }}>Insights</em></h1>
-            <p style={{ fontSize: 16, color: 'var(--grey-light)', maxWidth: 560, marginTop: 16, lineHeight: 1.7 }}>Behind-the-scenes, shoot stories, tips, and more from the Prince White team.</p>
+            <span className="badge badge-gold mb-4">Behind the Lens</span>
+            <h1 className="display text-[clamp(2.5rem,6vw,4.5rem)]">
+              Stories & <em className="not-italic text-gold italic">Insights</em>
+            </h1>
+            <p className="mt-4 max-w-xl text-base leading-relaxed text-subtle">
+              Behind-the-scenes, shoot stories, tips, and more from the Prince White team.
+            </p>
           </motion.div>
         </div>
       </section>
 
       <section className="section-sm">
-        <div className="container">
-          {isLoading ? <div style={{ display: 'flex', justifyContent: 'center', padding: 60 }}><div className="spinner" /></div> : (
-            posts.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '80px 0', color: 'var(--grey-mid)' }}>
-                <Camera size={40} style={{ marginBottom: 16, opacity: 0.3 }} />
-                <p>No stories yet. Check back soon!</p>
-              </div>
-            ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: 24 }}>
-                {posts.map((post, i) => (
-                  <motion.div key={post.id} initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: i * 0.07 }}>
-                    <Link to={`/blog/${post.slug}`} style={{ display: 'block', background: 'var(--black-2)', border: '1px solid var(--black-5)', borderRadius: 8, overflow: 'hidden', transition: 'border-color 0.2s' }}
-                      onMouseEnter={e => e.currentTarget.style.borderColor = 'var(--grey)'}
-                      onMouseLeave={e => e.currentTarget.style.borderColor = 'var(--black-5)'}>
-                      {post.coverImage ? (
-                        <img src={post.coverImage} alt={post.title} style={{ width: '100%', aspectRatio: '16/9', objectFit: 'cover' }} />
-                      ) : (
-                        <div style={{ width: '100%', aspectRatio: '16/9', background: 'var(--black-4)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                          <Camera size={32} color="var(--grey)" />
+        <div className="container-page">
+          {isPending ? (
+            <PageLoader label="Loading stories…" />
+          ) : posts.length === 0 ? (
+            <EmptyState
+              icon={Camera}
+              title="No stories yet"
+              description="We're working on the first one — check back soon."
+            />
+          ) : (
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(20rem,1fr))] gap-6">
+              {posts.map((post, index) => (
+                <motion.article
+                  key={post.id}
+                  initial={{ opacity: 0, y: 20 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true }}
+                  transition={{ delay: index * 0.07 }}
+                >
+                  <Link
+                    to={`/blog/${post.slug}`}
+                    className="group block h-full overflow-hidden rounded-lg border border-line bg-surface transition-colors hover:border-line-strong"
+                  >
+                    {post.coverImage ? (
+                      <img
+                        src={post.coverImage}
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                        className="aspect-video w-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex aspect-video w-full items-center justify-center bg-surface-3">
+                        <Camera size={32} className="text-line-strong" aria-hidden="true" />
+                      </div>
+                    )}
+
+                    <div className="px-6 py-5">
+                      {post.tags?.length > 0 && (
+                        <div className="mb-3 flex flex-wrap gap-1.5">
+                          {post.tags.map((tag) => (
+                            <span key={tag.slug} className="badge badge-gold !text-[10px]">
+                              {tag.name}
+                            </span>
+                          ))}
                         </div>
                       )}
-                      <div style={{ padding: '20px 24px' }}>
-                        {post.tags?.length > 0 && (
-                          <div style={{ display: 'flex', gap: 6, marginBottom: 12, flexWrap: 'wrap' }}>
-                            {post.tags.map(t => <span key={t.id} className="badge badge-gold" style={{ fontSize: 10 }}>{t.name}</span>)}
-                          </div>
+
+                      <h2 className="mb-2 font-display text-[22px] leading-snug transition-colors group-hover:text-gold">
+                        {post.title}
+                      </h2>
+                      {post.excerpt && (
+                        <p className="mb-4 text-[13px] leading-relaxed text-subtle">{post.excerpt}</p>
+                      )}
+
+                      <div className="flex items-center justify-between">
+                        {post.publishedAt && (
+                          <time dateTime={post.publishedAt} className="text-xs text-muted">
+                            {formatDate(post.publishedAt, 'MMM d, yyyy')}
+                          </time>
                         )}
-                        <h3 style={{ fontFamily: 'var(--font-display)', fontSize: 22, marginBottom: 8, lineHeight: 1.3 }}>{post.title}</h3>
-                        {post.excerpt && <p style={{ fontSize: 13, color: 'var(--grey-light)', lineHeight: 1.6, marginBottom: 16 }}>{post.excerpt}</p>}
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          {post.publishedAt && <span style={{ fontSize: 12, color: 'var(--grey-mid)' }}>{format(new Date(post.publishedAt), 'MMM d, yyyy')}</span>}
-                          <span style={{ fontSize: 13, color: 'var(--gold)', display: 'flex', alignItems: 'center', gap: 4 }}>Read <ArrowRight size={13} /></span>
-                        </div>
+                        <span className="flex items-center gap-1 text-[13px] text-gold">
+                          Read <ArrowRight size={13} />
+                        </span>
                       </div>
-                    </Link>
-                  </motion.div>
-                ))}
-              </div>
-            )
-          )}
-          {data?.totalPages > 1 && (
-            <div style={{ display: 'flex', justifyContent: 'center', gap: 8, marginTop: 40 }}>
-              {Array.from({ length: data.totalPages }, (_, i) => (
-                <button key={i} onClick={() => setPage(i + 1)}
-                  style={{ width: 40, height: 40, borderRadius: 4, border: '1px solid', borderColor: page === i + 1 ? 'var(--gold)' : 'var(--black-5)', background: page === i + 1 ? 'var(--gold-muted)' : 'transparent', color: page === i + 1 ? 'var(--gold)' : 'var(--grey-light)', fontSize: 14, cursor: 'pointer' }}>
-                  {i + 1}
-                </button>
+                    </div>
+                  </Link>
+                </motion.article>
               ))}
             </div>
+          )}
+
+          {totalPages > 1 && (
+            <nav aria-label="Pagination" className="mt-10 flex justify-center gap-2">
+              {Array.from({ length: totalPages }, (_, index) => {
+                const pageNumber = index + 1
+                const isActive = page === pageNumber
+                return (
+                  <button
+                    key={pageNumber}
+                    type="button"
+                    onClick={() => setPage(pageNumber)}
+                    aria-current={isActive ? 'page' : undefined}
+                    className={`size-10 rounded-sm border text-sm transition-colors ${
+                      isActive
+                        ? 'border-gold bg-gold/15 text-gold'
+                        : 'border-line text-subtle hover:border-line-strong hover:text-cream'
+                    }`}
+                  >
+                    {pageNumber}
+                  </button>
+                )
+              })}
+            </nav>
           )}
         </div>
       </section>

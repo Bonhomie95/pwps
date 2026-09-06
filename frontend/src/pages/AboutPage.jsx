@@ -1,100 +1,173 @@
 // src/pages/AboutPage.jsx
-import { motion } from 'framer-motion'
 import { Link } from 'react-router-dom'
-import { Camera, Star, Award, Users, ArrowRight } from 'lucide-react'
+import { motion } from 'framer-motion'
+import { ArrowRight, Award, Camera, Star, Users } from 'lucide-react'
+import PageMeta from '../components/ui/PageMeta'
+
+const JET_FEATURES = [
+  'Leather cabin seating',
+  'Authentic overhead panels',
+  'Porthole window lighting',
+  'Removable prop luggage',
+  'Full aisle walkway',
+  'Custom ambient lighting',
+]
+
+const VALUES = [
+  {
+    icon: Camera,
+    title: 'Technical Mastery',
+    body: 'Every camera angle, every lighting setup, every edit — executed with professional precision.',
+  },
+  {
+    icon: Star,
+    title: 'Artistic Vision',
+    body: "We don't just document moments. We craft images that tell a story and evoke emotion.",
+  },
+  {
+    icon: Users,
+    title: 'Client Experience',
+    body: 'From booking to delivery, your experience with us is as premium as the final product.',
+  },
+  {
+    icon: Award,
+    title: 'Studio Quality',
+    body: 'World-class equipment, premium sets, and a curated space built for extraordinary results.',
+  },
+]
 
 export default function AboutPage() {
   return (
-    <div style={{ paddingTop: 100 }}>
+    <div className="pt-25">
+      <PageMeta
+        title="About the Studio"
+        description="Prince White Photography Studio is a full-scale Lagos content house with multiple themed sets, professional lighting, and Nigeria's iconic private jet interior set."
+      />
+
       <section className="section-sm">
-        <div className="container">
+        <div className="container-page">
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
-            <span className="badge badge-gold" style={{ marginBottom: 16 }}>Our Story</span>
-            <h1 className="display" style={{ fontSize: 'clamp(40px, 6vw, 80px)', maxWidth: 700 }}>
-              A Studio Built for <em style={{ color: 'var(--gold)' }}>Excellence</em>
+            <span className="badge badge-gold mb-4">Our Story</span>
+            <h1 className="display max-w-3xl text-[clamp(2.5rem,6vw,5rem)]">
+              A Studio Built for <em className="not-italic text-gold italic">Excellence</em>
             </h1>
           </motion.div>
         </div>
       </section>
 
       <section className="section-sm">
-        <div className="container">
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 64, alignItems: 'center' }}>
-            <motion.div initial={{ opacity: 0, x: -20 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }}>
-              <div style={{ background: 'var(--black-2)', border: '1px solid var(--black-5)', borderRadius: 8, aspectRatio: '4/5', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <Camera size={60} color="var(--gold)" style={{ opacity: 0.4 }} />
+        <div className="container-page">
+          <div className="grid items-center gap-16 lg:grid-cols-2">
+            <motion.div
+              initial={{ opacity: 0, x: -20 }}
+              whileInView={{ opacity: 1, x: 0 }}
+              viewport={{ once: true }}
+            >
+              <div className="flex aspect-4/5 items-center justify-center rounded-lg border border-line bg-surface">
+                <Camera size={60} className="text-gold/40" aria-hidden="true" />
               </div>
             </motion.div>
-            <motion.div initial={{ opacity: 0, x: 20 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }}>
-              <h2 className="display" style={{ fontSize: 40, marginBottom: 20 }}>Prince White Photography Studio</h2>
-              <p style={{ fontSize: 15, color: 'var(--grey-light)', lineHeight: 1.8, marginBottom: 16 }}>
-                Founded with a vision to redefine visual storytelling in Lagos, Prince White Photography Studio has grown into one of Nigeria's most sought-after photography and content creation spaces.
+
+            <motion.div
+              initial={{ opacity: 0, x: 20 }}
+              whileInView={{ opacity: 1, x: 0 }}
+              viewport={{ once: true }}
+            >
+              <h2 className="display mb-5 text-4xl">Prince White Photography Studio</h2>
+              <p className="mb-4 text-[15px] leading-loose text-subtle">
+                Founded with a vision to redefine visual storytelling in Lagos, Prince White
+                Photography Studio has grown into one of Nigeria&apos;s most sought-after photography
+                and content creation spaces.
               </p>
-              <p style={{ fontSize: 15, color: 'var(--grey-light)', lineHeight: 1.8, marginBottom: 24 }}>
-                Our studio is more than a set — it's a full-scale content house equipped with multiple themed sets, professional lighting rigs, and a team obsessed with perfection.
+              <p className="mb-6 text-[15px] leading-loose text-subtle">
+                Our studio is more than a set — it&apos;s a full-scale content house equipped with
+                multiple themed sets, professional lighting rigs, and a team obsessed with perfection.
               </p>
-              <div className="gold-line" />
-              <p style={{ fontSize: 15, color: 'var(--grey-light)', lineHeight: 1.8 }}>
-                Every shoot we do is approached with the same intensity: meticulous attention to light, composition, and the unique story of every client we work with.
+              <span className="gold-line" />
+              <p className="text-[15px] leading-loose text-subtle">
+                Every shoot we do is approached with the same intensity: meticulous attention to
+                light, composition, and the unique story of every client we work with.
               </p>
             </motion.div>
           </div>
         </div>
       </section>
 
-      {/* Private Jet Set Feature */}
-      <section style={{ background: 'var(--black-2)', borderTop: '1px solid var(--black-5)', borderBottom: '1px solid var(--black-5)', padding: '80px 0' }}>
-        <div className="container">
-          <motion.div initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} style={{ textAlign: 'center', maxWidth: 720, margin: '0 auto 60px' }}>
-            <Star size={28} color="var(--gold)" style={{ margin: '0 auto 16px' }} />
-            <h2 className="display" style={{ fontSize: 'clamp(32px, 5vw, 56px)', marginBottom: 16 }}>
-              The Signature <em style={{ color: 'var(--gold)' }}>Private Jet Set</em>
+      {/* Private jet set */}
+      <section className="border-y border-line bg-surface py-20">
+        <div className="container-page">
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            className="mx-auto mb-15 max-w-2xl text-center"
+          >
+            <Star size={28} className="mx-auto mb-4 text-gold" aria-hidden="true" />
+            <h2 className="display mb-4 text-[clamp(2rem,5vw,3.5rem)]">
+              The Signature <em className="not-italic text-gold italic">Private Jet Set</em>
             </h2>
-            <p style={{ fontSize: 16, color: 'var(--grey-light)', lineHeight: 1.7 }}>
-              Nigeria's most iconic studio set. A meticulously recreated private jet interior — complete with plush leather seating, overhead panels, porthole windows, and ambient lighting — available for photography, music videos, content creation, and brand shoots.
+            <p className="text-base leading-relaxed text-subtle">
+              Nigeria&apos;s most iconic studio set. A meticulously recreated private jet interior —
+              complete with plush leather seating, overhead panels, porthole windows, and ambient
+              lighting — available for photography, music videos, content creation, and brand shoots.
             </p>
           </motion.div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 2 }}>
-            {['Leather cabin seating', 'Authentic overhead panels', 'Porthole window lighting', 'Removable prop luggage', 'Full aisle walkway', 'Custom ambient lighting'].map((feat, i) => (
-              <motion.div key={feat} initial={{ opacity: 0, y: 10 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: i * 0.08 }}
-                style={{ padding: '24px', background: 'var(--black-3)', border: '1px solid var(--black-5)', textAlign: 'center' }}>
-                <p style={{ fontSize: 13, color: 'var(--gold)', letterSpacing: '0.08em', textTransform: 'uppercase' }}>{feat}</p>
-              </motion.div>
+
+          <ul className="grid grid-cols-1 gap-0.5 sm:grid-cols-2 lg:grid-cols-3">
+            {JET_FEATURES.map((feature, index) => (
+              <motion.li
+                key={feature}
+                initial={{ opacity: 0, y: 10 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true }}
+                transition={{ delay: index * 0.08 }}
+                className="border border-line bg-surface-2 p-6 text-center text-[13px] uppercase tracking-[0.08em] text-gold"
+              >
+                {feature}
+              </motion.li>
             ))}
-          </div>
+          </ul>
         </div>
       </section>
 
       {/* Values */}
       <section className="section">
-        <div className="container">
-          <motion.div initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} style={{ marginBottom: 48 }}>
-            <h2 className="display" style={{ fontSize: 'clamp(32px, 4vw, 52px)' }}>What We Stand For</h2>
-          </motion.div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 2 }}>
-            {[
-              { icon: Camera, title: 'Technical Mastery', body: 'Every camera angle, every lighting setup, every edit — executed with professional precision.' },
-              { icon: Star, title: 'Artistic Vision', body: 'We don\'t just document moments. We craft images that tell a story and evoke emotion.' },
-              { icon: Users, title: 'Client Experience', body: 'From booking to delivery, your experience with us is as premium as the final product.' },
-              { icon: Award, title: 'Studio Quality', body: 'World-class equipment, premium sets, and a curated space built for extraordinary results.' },
-            ].map(({ icon: Icon, title, body }) => (
-              <div key={title} style={{ padding: '32px', background: 'var(--black-2)', border: '1px solid var(--black-5)' }}>
-                <Icon size={24} color="var(--gold)" style={{ marginBottom: 16 }} />
-                <h3 style={{ fontFamily: 'var(--font-display)', fontSize: 22, marginBottom: 10 }}>{title}</h3>
-                <p style={{ fontSize: 13, color: 'var(--grey-light)', lineHeight: 1.7 }}>{body}</p>
+        <div className="container-page">
+          <motion.h2
+            initial={{ opacity: 0, y: 20 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            className="display mb-12 text-[clamp(2rem,4vw,3.25rem)]"
+          >
+            What We Stand For
+          </motion.h2>
+
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(15rem,1fr))] gap-0.5">
+            {VALUES.map(({ icon: Icon, title, body }) => (
+              <div key={title} className="border border-line bg-surface p-8">
+                <Icon size={24} className="mb-4 text-gold" aria-hidden="true" />
+                <h3 className="mb-2.5 font-display text-[22px]">{title}</h3>
+                <p className="text-[13px] leading-relaxed text-subtle">{body}</p>
               </div>
             ))}
           </div>
         </div>
       </section>
 
-      <section style={{ padding: '80px 0', textAlign: 'center' }}>
-        <div className="container">
-          <h2 className="display" style={{ fontSize: 40, marginBottom: 16 }}>Ready to Work Together?</h2>
-          <p style={{ fontSize: 15, color: 'var(--grey-light)', maxWidth: 460, margin: '0 auto 32px' }}>Book your session or reach out with any questions. We'd love to create something iconic with you.</p>
-          <div style={{ display: 'flex', gap: 16, justifyContent: 'center' }}>
-            <Link to="/book" className="btn btn-gold">Book a Shoot <ArrowRight size={14} /></Link>
-            <Link to="/contact" className="btn btn-outline">Contact Us</Link>
+      <section className="py-20 text-center">
+        <div className="container-page">
+          <h2 className="display mb-4 text-4xl">Ready to Work Together?</h2>
+          <p className="mx-auto mb-8 max-w-md text-[15px] text-subtle">
+            Book your session or reach out with any questions. We&apos;d love to create something
+            iconic with you.
+          </p>
+          <div className="flex flex-wrap justify-center gap-4">
+            <Link to="/book" className="btn btn-gold">
+              Book a Shoot <ArrowRight size={14} />
+            </Link>
+            <Link to="/contact" className="btn btn-outline">
+              Contact Us
+            </Link>
           </div>
         </div>
       </section>

@@ -1,29 +1,36 @@
 // src/store/authStore.js
 import { create } from 'zustand'
+import { TOKEN_KEY, USER_KEY } from '../lib/api'
 
-const getStoredUser = () => {
-  try { return JSON.parse(localStorage.getItem('pwps_user')) } catch { return null }
+const readUser = () => {
+  try {
+    return JSON.parse(localStorage.getItem(USER_KEY))
+  } catch {
+    return null
+  }
 }
 
 export const useAuthStore = create((set) => ({
-  user: getStoredUser(),
-  token: localStorage.getItem('pwps_token'),
-  isAuthenticated: !!localStorage.getItem('pwps_token'),
+  user: readUser(),
+  token: localStorage.getItem(TOKEN_KEY),
+  isAuthenticated: Boolean(localStorage.getItem(TOKEN_KEY)),
 
   setAuth: (user, token) => {
-    localStorage.setItem('pwps_token', token)
-    localStorage.setItem('pwps_user', JSON.stringify(user))
+    localStorage.setItem(TOKEN_KEY, token)
+    localStorage.setItem(USER_KEY, JSON.stringify(user))
     set({ user, token, isAuthenticated: true })
   },
 
-  logout: () => {
-    localStorage.removeItem('pwps_token')
-    localStorage.removeItem('pwps_user')
-    set({ user: null, token: null, isAuthenticated: false })
-  },
-
   updateUser: (user) => {
-    localStorage.setItem('pwps_user', JSON.stringify(user))
+    localStorage.setItem(USER_KEY, JSON.stringify(user))
     set({ user })
   },
+
+  logout: () => {
+    localStorage.removeItem(TOKEN_KEY)
+    localStorage.removeItem(USER_KEY)
+    set({ user: null, token: null, isAuthenticated: false })
+  },
 }))
+
+export const useIsAdmin = () => useAuthStore((s) => s.user?.role === 'ADMIN')

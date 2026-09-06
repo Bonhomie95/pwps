@@ -1,82 +1,45 @@
-// src/server.js — Prince White Photography Studio API
-import 'dotenv/config'
-import express from 'express'
-import cors from 'cors'
-import helmet from 'helmet'
-import rateLimit from 'express-rate-limit'
+// src/server.js — process entry point: connect, listen, shut down cleanly.
+import app from './app.js'
+import { connectDB, disconnectDB } from './config/db.js'
+import { env } from './config/env.js'
 
-import authRoutes from './routes/auth.routes.js'
-import bookingRoutes from './routes/booking.routes.js'
-import serviceRoutes from './routes/service.routes.js'
-import galleryRoutes from './routes/gallery.routes.js'
-import blogRoutes from './routes/blog.routes.js'
-import inquiryRoutes from './routes/inquiry.routes.js'
-import adminRoutes from './routes/admin.routes.js'
-import availabilityRoutes from './routes/availability.routes.js'
+const start = async () => {
+  // Connect before listening so the first request never races the connection.
+  await connectDB()
 
-const app = express()
-const PORT = process.env.PORT || 5000
+  const server = app.listen(env.PORT, () => {
+    console.log(`\n🎬 Prince White Photography Studio API`)
+    console.log(`   Listening on port ${env.PORT}`)
+    console.log(`   Environment: ${env.NODE_ENV}\n`)
+  })
 
-// ─── SECURITY MIDDLEWARE ──────────────────────────────────────────────────────
-app.use(helmet())
-app.use(cors({
-  origin: process.env.FRONTEND_URL || 'http://localhost:5173',
-  credentials: true,
-}))
+  // Render sends SIGTERM on deploy and on scale-down; finish in-flight requests
+  // and close the DB connection instead of dropping them.
+  const shutdown = (signal) => {
+    console.log(`\n${signal} received — shutting down gracefully…`)
 
-// ─── RATE LIMITING ────────────────────────────────────────────────────────────
-const generalLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100,
-  standardHeaders: true,
-  legacyHeaders: false,
+    const forceExit = setTimeout(() => {
+      console.error('Shutdown timed out — forcing exit.')
+      process.exit(1)
+    }, 10_000)
+    forceExit.unref()
+
+    server.close(async () => {
+      await disconnectDB()
+      console.log('Closed out remaining connections.')
+      process.exit(0)
+    })
+  }
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'))
+  process.on('SIGINT', () => shutdown('SIGINT'))
+
+  process.on('unhandledRejection', (reason) => {
+    console.error('Unhandled promise rejection:', reason)
+  })
+}
+
+start().catch((err) => {
+  console.error('❌ Failed to start server:', err)
+  process.exit(1)
 })
-
-const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 10,
-  message: { error: 'Too many attempts, please try again later.' },
-})
-
-app.use('/api/auth', authLimiter)
-app.use('/api', generalLimiter)
-
-// ─── BODY PARSING ─────────────────────────────────────────────────────────────
-app.use(express.json({ limit: '10mb' }))
-app.use(express.urlencoded({ extended: true, limit: '10mb' }))
-
-// ─── ROUTES ───────────────────────────────────────────────────────────────────
-app.use('/api/auth', authRoutes)
-app.use('/api/bookings', bookingRoutes)
-app.use('/api/services', serviceRoutes)
-app.use('/api/gallery', galleryRoutes)
-app.use('/api/blog', blogRoutes)
-app.use('/api/inquiries', inquiryRoutes)
-app.use('/api/admin', adminRoutes)
-app.use('/api/availability', availabilityRoutes)
-
-// ─── HEALTH CHECK ─────────────────────────────────────────────────────────────
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', studio: 'Prince White Photography Studio', timestamp: new Date().toISOString() })
-})
-
-// ─── 404 HANDLER ──────────────────────────────────────────────────────────────
-app.use((req, res) => {
-  res.status(404).json({ error: 'Route not found' })
-})
-
-// ─── ERROR HANDLER ────────────────────────────────────────────────────────────
-app.use((err, req, res, next) => {
-  console.error(err.stack)
-  const status = err.statusCode || 500
-  const message = err.message || 'Internal server error'
-  res.status(status).json({ error: message })
-})
-
-app.listen(PORT, () => {
-  console.log(`\n🎬 Prince White Photography Studio API`)
-  console.log(`   Running on http://localhost:${PORT}`)
-  console.log(`   Environment: ${process.env.NODE_ENV}`)
-})
-
-export default app

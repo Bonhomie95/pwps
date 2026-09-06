@@ -1,241 +1,203 @@
 // src/controllers/booking.controller.js
-import { validationResult } from 'express-validator'
-import { v4 as uuidv4 } from 'uuid'
-import prisma from '../config/db.js'
+import crypto from 'node:crypto'
+import { Booking, BlockedDate, Service, SlotPriceOverride, WorkingHours } from '../models/index.js'
 import { notifyNewBooking } from '../services/notification.service.js'
+import ApiError from '../utils/ApiError.js'
+import asyncHandler from '../utils/asyncHandler.js'
+import {
+  addUTCDays, formatHour, hourOf, startOfUTCDay, todayUTC, utcDayOfWeek,
+} from '../utils/date.js'
 
-// Generate a short booking reference
-const generateBookingRef = () => {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-  return Array.from({ length: 8 }, () => chars[Math.floor(Math.random() * chars.length)]).join('')
-}
+// Ambiguous characters (I, O, 0, 1) are excluded so refs can be read aloud.
+const REF_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+const REF_LENGTH = 8
+
+const generateBookingRef = () =>
+  Array.from(
+    crypto.randomBytes(REF_LENGTH),
+    (byte) => REF_ALPHABET[byte % REF_ALPHABET.length],
+  ).join('')
 
 // ─── CREATE BOOKING ──────────────────────────────────────────────────────────
-export const createBooking = async (req, res) => {
-  const errors = validationResult(req)
-  if (!errors.isEmpty()) return res.status(422).json({ errors: errors.array() })
+export const createBooking = asyncHandler(async (req, res) => {
+  const { serviceId, scheduledDate, startTime, firstName, lastName, email, phone, notes } = req.body
 
-  const {
-    serviceId, scheduledDate, startTime,
-    firstName, lastName, email, phone, notes,
-  } = req.body
+  const service = await Service.findOne({ _id: serviceId, isActive: true })
+  if (!service) throw ApiError.notFound('Service not found')
 
-  try {
-    // 1. Check service exists
-    const service = await prisma.service.findUnique({ where: { id: serviceId, isActive: true } })
-    if (!service) return res.status(404).json({ error: 'Service not found' })
+  const bookingDate = startOfUTCDay(scheduledDate)
+  if (!bookingDate) throw ApiError.badRequest('Invalid date')
+  if (bookingDate <= todayUTC()) throw ApiError.badRequest('Please book at least 1 day in advance')
 
-    // 2. Parse and validate date
-    const bookingDate = new Date(scheduledDate)
-    bookingDate.setHours(0, 0, 0, 0)
-    const today = new Date(); today.setHours(0, 0, 0, 0)
-    if (bookingDate <= today) return res.status(400).json({ error: 'Please book at least 1 day in advance' })
+  const blocked = await BlockedDate.findOne({ date: bookingDate })
+  if (blocked) throw ApiError.badRequest(blocked.reason || 'Studio is not available on this date')
 
-    // 3. Check date not blocked
-    const isBlocked = await prisma.blockedDate.findUnique({ where: { date: bookingDate } })
-    if (isBlocked) return res.status(400).json({ error: 'Studio is not available on this date' })
+  const workingHours = await WorkingHours.findOne({ dayOfWeek: utcDayOfWeek(bookingDate) })
+  if (!workingHours?.isOpen) throw ApiError.badRequest('Studio is closed on this day')
 
-    // 4. Check working hours for this day
-    const dayOfWeek = bookingDate.getDay()
-    const workingHours = await prisma.workingHours.findUnique({ where: { dayOfWeek } })
-    if (!workingHours?.isOpen) return res.status(400).json({ error: 'Studio is closed on this day' })
+  const startHour = hourOf(startTime)
+  const openHour = hourOf(workingHours.openTime)
+  const closeHour = hourOf(workingHours.closeTime)
+  if (Number.isNaN(startHour) || startHour < openHour || startHour >= closeHour) {
+    throw ApiError.badRequest(
+      `Slots are available from ${workingHours.openTime} to ${workingHours.closeTime}`,
+    )
+  }
+  const endTime = formatHour(startHour + 1)
 
-    // 5. Validate time slot is within working hours
-    const [startHour] = startTime.split(':').map(Number)
-    const [openHour] = workingHours.openTime.split(':').map(Number)
-    const [closeHour] = workingHours.closeTime.split(':').map(Number)
-    if (startHour < openHour || startHour >= closeHour) {
-      return res.status(400).json({ error: `Slots available from ${workingHours.openTime} to ${workingHours.closeTime}` })
-    }
+  const override = await SlotPriceOverride.findOne({ date: bookingDate, startTime })
+  const totalPrice = override ? override.price : service.basePrice
 
-    // 6. Check slot is not already booked
-    const [endHour] = [startHour + 1]
-    const endTime = `${String(endHour).padStart(2, '0')}:00`
-    const existingBooking = await prisma.booking.findFirst({
-      where: {
-        scheduledDate: bookingDate,
-        startTime,
-        status: { in: ['CONFIRMED', 'COMPLETED'] },
-      },
-    })
-    if (existingBooking) return res.status(409).json({ error: 'This time slot is already booked' })
-
-    // 7. Determine price (check for override first)
-    const priceOverride = await prisma.slotPriceOverride.findUnique({
-      where: { date_startTime: { date: bookingDate, startTime } }
-    })
-    const totalPrice = priceOverride ? priceOverride.price : service.basePrice
-
-    // 8. Create booking
-    let bookingRef
-    let unique = false
-    while (!unique) {
-      bookingRef = generateBookingRef()
-      const existing = await prisma.booking.findUnique({ where: { bookingRef } })
-      if (!existing) unique = true
-    }
-
-    const booking = await prisma.booking.create({
-      data: {
-        bookingRef,
-        userId: req.user?.id || null,
+  // The unique partial index on (scheduledDate, startTime) for CONFIRMED bookings
+  // is what actually prevents a double booking; two concurrent requests can both
+  // pass a findOne() check, but only one insert can win. Retry only on a ref
+  // collision, and surface a slot collision as a 409.
+  let booking
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      booking = await Booking.create({
+        bookingRef: generateBookingRef(),
+        user: req.user?._id ?? null,
         guestFirstName: firstName,
         guestLastName: lastName,
         guestEmail: email,
         guestPhone: phone,
-        serviceId,
+        service: service._id,
         scheduledDate: bookingDate,
         startTime,
         endTime,
         totalPrice,
-        notes,
+        notes: notes || null,
         status: 'CONFIRMED',
-      },
-      include: { service: true, user: true },
-    })
-
-    // 9. Send notifications (non-blocking)
-    notifyNewBooking(booking).catch(console.error)
-
-    res.status(201).json({ booking, message: 'Booking confirmed! Check your email for details.' })
-  } catch (err) {
-    console.error(err)
-    res.status(500).json({ error: 'Booking failed. Please try again.' })
-  }
-}
-
-// ─── GET AVAILABLE SLOTS FOR A DATE ──────────────────────────────────────────
-export const getAvailableSlots = async (req, res) => {
-  const { date } = req.params
-  try {
-    const bookingDate = new Date(date)
-    bookingDate.setHours(0, 0, 0, 0)
-
-    const today = new Date(); today.setHours(0, 0, 0, 0)
-    if (bookingDate <= today) return res.json({ slots: [], reason: 'Past date' })
-
-    // Check blocked
-    const isBlocked = await prisma.blockedDate.findUnique({ where: { date: bookingDate } })
-    if (isBlocked) return res.json({ slots: [], reason: isBlocked.reason || 'Studio unavailable' })
-
-    // Check working hours
-    const dayOfWeek = bookingDate.getDay()
-    const workingHours = await prisma.workingHours.findUnique({ where: { dayOfWeek } })
-    if (!workingHours?.isOpen) return res.json({ slots: [], reason: 'Studio closed' })
-
-    // Generate all 1hr slots
-    const [openHour] = workingHours.openTime.split(':').map(Number)
-    const [closeHour] = workingHours.closeTime.split(':').map(Number)
-    const allSlots = []
-    for (let h = openHour; h < closeHour; h++) {
-      allSlots.push(`${String(h).padStart(2, '0')}:00`)
+      })
+      break
+    } catch (err) {
+      if (err?.code !== 11000) throw err
+      if (err.keyPattern?.scheduledDate) throw ApiError.conflict('This time slot is already booked')
+      // Otherwise it was a bookingRef collision — generate a new one and retry.
     }
-
-    // Get booked slots
-    const booked = await prisma.booking.findMany({
-      where: {
-        scheduledDate: bookingDate,
-        status: { in: ['CONFIRMED'] },
-      },
-      select: { startTime: true },
-    })
-    const bookedTimes = new Set(booked.map(b => b.startTime))
-
-    // Get price overrides for this date
-    const overrides = await prisma.slotPriceOverride.findMany({
-      where: { date: bookingDate },
-    })
-    const overrideMap = Object.fromEntries(overrides.map(o => [o.startTime, o.price]))
-
-    // Build slot list
-    const slots = allSlots.map(time => {
-      const [h] = time.split(':').map(Number)
-      const endTime = `${String(h + 1).padStart(2, '0')}:00`
-      return {
-        startTime: time,
-        endTime,
-        available: !bookedTimes.has(time),
-        priceOverride: overrideMap[time] || null,
-        label: `${time} – ${endTime}`,
-      }
-    })
-
-    res.json({ slots, workingHours })
-  } catch (err) {
-    console.error(err)
-    res.status(500).json({ error: 'Failed to fetch available slots' })
   }
-}
+  if (!booking) throw new Error('Could not allocate a unique booking reference')
 
-// ─── GET MY BOOKINGS (authenticated client) ───────────────────────────────────
-export const getMyBookings = async (req, res) => {
-  try {
-    const bookings = await prisma.booking.findMany({
-      where: { userId: req.user.id },
-      include: { service: true },
-      orderBy: { scheduledDate: 'desc' },
+  await booking.populate([{ path: 'service' }, { path: 'user' }])
+
+  // Notifications must never fail the booking itself.
+  notifyNewBooking(booking).catch((err) => console.error('Notification failed:', err.message))
+
+  res.status(201).json({
+    booking: booking.toJSON(),
+    message: 'Booking confirmed! Check your email for details.',
+  })
+})
+
+// ─── AVAILABLE SLOTS FOR A DATE ──────────────────────────────────────────────
+export const getAvailableSlots = asyncHandler(async (req, res) => {
+  const bookingDate = startOfUTCDay(req.params.date)
+  if (!bookingDate) throw ApiError.badRequest('Invalid date')
+
+  if (bookingDate <= todayUTC()) return res.json({ slots: [], reason: 'Past date' })
+
+  const blocked = await BlockedDate.findOne({ date: bookingDate })
+  if (blocked) return res.json({ slots: [], reason: blocked.reason || 'Studio unavailable' })
+
+  const workingHours = await WorkingHours.findOne({ dayOfWeek: utcDayOfWeek(bookingDate) })
+  if (!workingHours?.isOpen) return res.json({ slots: [], reason: 'Studio closed' })
+
+  const [booked, overrides] = await Promise.all([
+    Booking.find({ scheduledDate: bookingDate, status: 'CONFIRMED' }).select('startTime').lean(),
+    SlotPriceOverride.find({ date: bookingDate }).lean(),
+  ])
+
+  const bookedTimes = new Set(booked.map((b) => b.startTime))
+  const overrideMap = new Map(overrides.map((o) => [o.startTime, o.price]))
+
+  const openHour = hourOf(workingHours.openTime)
+  const closeHour = hourOf(workingHours.closeTime)
+
+  const slots = []
+  for (let hour = openHour; hour < closeHour; hour += 1) {
+    const startTime = formatHour(hour)
+    const endTime = formatHour(hour + 1)
+    slots.push({
+      startTime,
+      endTime,
+      available: !bookedTimes.has(startTime),
+      priceOverride: overrideMap.get(startTime) ?? null,
+      label: `${startTime} – ${endTime}`,
     })
-    res.json({ bookings })
-  } catch (err) {
-    res.status(500).json({ error: 'Failed to fetch bookings' })
   }
-}
 
-// ─── GET BOOKING BY REF (public, for confirmation page) ──────────────────────
-export const getBookingByRef = async (req, res) => {
-  const { ref } = req.params
-  try {
-    const booking = await prisma.booking.findUnique({
-      where: { bookingRef: ref.toUpperCase() },
-      include: { service: true },
-    })
-    if (!booking) return res.status(404).json({ error: 'Booking not found' })
-    // Only return non-sensitive fields for public lookup
-    const { adminNotes, userId, ...safeBooking } = booking
-    res.json({ booking: safeBooking })
-  } catch (err) {
-    res.status(500).json({ error: 'Failed to fetch booking' })
+  res.json({ slots, workingHours: workingHours.toJSON() })
+})
+
+// ─── CLIENT: MY BOOKINGS ─────────────────────────────────────────────────────
+export const getMyBookings = asyncHandler(async (req, res) => {
+  const bookings = await Booking.find({ user: req.user._id })
+    .populate('service')
+    .sort({ scheduledDate: -1 })
+
+  res.json({ bookings: bookings.map((b) => b.toJSON()) })
+})
+
+// ─── PUBLIC: LOOK UP BY REFERENCE ────────────────────────────────────────────
+export const getBookingByRef = asyncHandler(async (req, res) => {
+  const booking = await Booking.findOne({ bookingRef: req.params.ref.toUpperCase() })
+    .populate('service')
+    .select('-adminNotes -user')
+
+  if (!booking) throw ApiError.notFound('Booking not found')
+  res.json({ booking: booking.toJSON() })
+})
+
+// ─── ADMIN: LIST BOOKINGS ────────────────────────────────────────────────────
+export const adminGetBookings = asyncHandler(async (req, res) => {
+  const page = Math.max(1, Number(req.query.page) || 1)
+  const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20))
+
+  const filter = {}
+  if (req.query.status) filter.status = req.query.status
+  if (req.query.date) {
+    const date = startOfUTCDay(req.query.date)
+    if (!date) throw ApiError.badRequest('Invalid date filter')
+    filter.scheduledDate = date
   }
-}
-
-// ─── ADMIN: GET ALL BOOKINGS ──────────────────────────────────────────────────
-export const adminGetBookings = async (req, res) => {
-  const { status, date, page = 1, limit = 20 } = req.query
-  try {
-    const where = {}
-    if (status) where.status = status
-    if (date) {
-      const d = new Date(date); d.setHours(0,0,0,0)
-      where.scheduledDate = d
-    }
-    const [bookings, total] = await Promise.all([
-      prisma.booking.findMany({
-        where,
-        include: { service: true, user: true },
-        orderBy: [{ scheduledDate: 'asc' }, { startTime: 'asc' }],
-        skip: (page - 1) * limit,
-        take: Number(limit),
-      }),
-      prisma.booking.count({ where }),
-    ])
-    res.json({ bookings, total, page: Number(page), totalPages: Math.ceil(total / limit) })
-  } catch (err) {
-    res.status(500).json({ error: 'Failed to fetch bookings' })
+  if (req.query.from || req.query.to) {
+    filter.scheduledDate = filter.scheduledDate ?? {}
+    if (req.query.from) filter.scheduledDate.$gte = startOfUTCDay(req.query.from)
+    if (req.query.to) filter.scheduledDate.$lt = addUTCDays(startOfUTCDay(req.query.to), 1)
   }
-}
 
-// ─── ADMIN: UPDATE BOOKING STATUS ────────────────────────────────────────────
-export const adminUpdateBookingStatus = async (req, res) => {
-  const { id } = req.params
+  const [bookings, total] = await Promise.all([
+    Booking.find(filter)
+      .populate('service')
+      .populate('user')
+      .sort({ scheduledDate: 1, startTime: 1 })
+      .skip((page - 1) * limit)
+      .limit(limit),
+    Booking.countDocuments(filter),
+  ])
+
+  res.json({
+    bookings: bookings.map((b) => b.toJSON()),
+    total,
+    page,
+    totalPages: Math.max(1, Math.ceil(total / limit)),
+  })
+})
+
+// ─── ADMIN: UPDATE STATUS ────────────────────────────────────────────────────
+export const adminUpdateBookingStatus = asyncHandler(async (req, res) => {
   const { status, adminNotes } = req.body
-  try {
-    const booking = await prisma.booking.update({
-      where: { id },
-      data: { status, adminNotes },
-      include: { service: true },
-    })
-    res.json({ booking })
-  } catch (err) {
-    res.status(500).json({ error: 'Update failed' })
-  }
-}
+
+  const update = {}
+  if (status !== undefined) update.status = status
+  if (adminNotes !== undefined) update.adminNotes = adminNotes
+
+  const booking = await Booking.findByIdAndUpdate(req.params.id, update, {
+    new: true,
+    runValidators: true,
+  }).populate('service')
+
+  if (!booking) throw ApiError.notFound('Booking not found')
+  res.json({ booking: booking.toJSON() })
+})

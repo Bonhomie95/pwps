@@ -1,76 +1,189 @@
 // src/pages/admin/AdminInquiries.jsx
 import { useState } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { format } from 'date-fns'
-import { inquiryAPI } from '../../lib/api'
-import { Mail, MailOpen, ChevronDown } from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import toast from 'react-hot-toast'
+import { Mail, MailOpen, Trash2 } from 'lucide-react'
+import { apiErrorMessage, inquiryAPI } from '../../lib/api'
+import { formatDateTime } from '../../lib/format'
+import PageMeta from '../../components/ui/PageMeta'
+import { PageLoader } from '../../components/ui/Spinner'
+import EmptyState from '../../components/ui/EmptyState'
+import ConfirmDialog from '../../components/ui/ConfirmDialog'
+
+const FILTERS = ['all', 'unread', 'read']
+
+const isReadParam = (filter) => {
+  if (filter === 'unread') return 'false'
+  if (filter === 'read') return 'true'
+  return undefined
+}
 
 export default function AdminInquiries() {
   const [filter, setFilter] = useState('all')
-  const qc = useQueryClient()
+  const [pendingDelete, setPendingDelete] = useState(null)
+  const queryClient = useQueryClient()
 
-  const { data, isLoading } = useQuery({
+  const { data, isPending } = useQuery({
     queryKey: ['admin-inquiries', filter],
-    queryFn: () => inquiryAPI.adminAll({ isRead: filter === 'unread' ? 'false' : filter === 'read' ? 'true' : undefined }).then(r => r.data),
+    queryFn: () => inquiryAPI.adminAll({ isRead: isReadParam(filter) }),
   })
+
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ['admin-inquiries'] })
+    queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] })
+  }
 
   const markRead = useMutation({
-    mutationFn: (id) => inquiryAPI.markRead(id).then(r => r.data),
-    onSuccess: () => qc.invalidateQueries(['admin-inquiries']),
+    mutationFn: inquiryAPI.markRead,
+    onSuccess: refresh,
+    onError: (error) => toast.error(apiErrorMessage(error, 'Could not update')),
   })
 
-  const inquiries = data?.inquiries || []
+  const removeInquiry = useMutation({
+    mutationFn: inquiryAPI.remove,
+    onSuccess: () => {
+      refresh()
+      toast.success('Inquiry deleted')
+      setPendingDelete(null)
+    },
+    onError: (error) => toast.error(apiErrorMessage(error, 'Delete failed')),
+  })
+
+  const inquiries = data?.inquiries ?? []
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 32 }}>
-        <div>
-          <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 32 }}>Inquiries</h1>
-          {data?.unreadCount > 0 && <p style={{ fontSize: 13, color: 'var(--gold)', marginTop: 4 }}>{data.unreadCount} unread</p>}
-        </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          {['all', 'unread', 'read'].map(f => (
-            <button key={f} onClick={() => setFilter(f)} style={{ padding: '8px 16px', borderRadius: 4, fontSize: 12, border: '1px solid', borderColor: filter === f ? 'var(--gold)' : 'var(--black-5)', background: filter === f ? 'var(--gold-muted)' : 'transparent', color: filter === f ? 'var(--gold)' : 'var(--grey-light)', cursor: 'pointer', textTransform: 'capitalize' }}>
-              {f}
-            </button>
-          ))}
-        </div>
-      </div>
+      <PageMeta title="Inquiries — Admin" />
 
-      {isLoading ? <div style={{ display: 'flex', justifyContent: 'center', padding: 60 }}><div className="spinner" /></div> : (
-        <div style={{ display: 'grid', gap: 12 }}>
-          {inquiries.map(inq => (
-            <div key={inq.id} style={{ background: 'var(--black-2)', border: `1px solid ${!inq.isRead ? 'rgba(212,175,55,0.2)' : 'var(--black-5)'}`, borderRadius: 8, padding: '20px 24px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16 }}>
-                <div style={{ flex: 1 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-                    {inq.isRead ? <MailOpen size={16} color="var(--grey-mid)" /> : <Mail size={16} color="var(--gold)" />}
-                    <span style={{ fontWeight: 500, fontSize: 15 }}>{inq.firstName} {inq.lastName}</span>
-                    {!inq.isRead && <span className="badge badge-gold" style={{ fontSize: 10 }}>NEW</span>}
-                    {inq.service && <span className="badge badge-grey" style={{ fontSize: 10 }}>{inq.service}</span>}
+      <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="font-display text-3xl">Inquiries</h1>
+          {data?.unreadCount > 0 && (
+            <p className="mt-1 text-[13px] text-gold">{data.unreadCount} unread</p>
+          )}
+        </div>
+
+        <div className="flex gap-2">
+          {FILTERS.map((option) => {
+            const isActive = filter === option
+            return (
+              <button
+                key={option}
+                type="button"
+                onClick={() => setFilter(option)}
+                aria-pressed={isActive}
+                className={`rounded-sm border px-4 py-2 text-xs capitalize transition-colors ${
+                  isActive
+                    ? 'border-gold bg-gold/15 text-gold'
+                    : 'border-line text-subtle hover:border-line-strong hover:text-cream'
+                }`}
+              >
+                {option}
+              </button>
+            )
+          })}
+        </div>
+      </header>
+
+      {isPending ? (
+        <PageLoader label="Loading inquiries…" />
+      ) : inquiries.length === 0 ? (
+        <EmptyState
+          icon={Mail}
+          title="No inquiries found"
+          description="Messages sent from the contact form will land here."
+        />
+      ) : (
+        <ul className="grid gap-3">
+          {inquiries.map((inquiry) => (
+            <li
+              key={inquiry.id}
+              className={`rounded-lg border bg-surface px-6 py-5 ${
+                inquiry.isRead ? 'border-line' : 'border-gold/20'
+              }`}
+            >
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="min-w-0 flex-1">
+                  <div className="mb-2 flex flex-wrap items-center gap-2.5">
+                    {inquiry.isRead ? (
+                      <MailOpen size={16} className="text-muted" aria-hidden="true" />
+                    ) : (
+                      <Mail size={16} className="text-gold" aria-hidden="true" />
+                    )}
+                    <span className="text-[15px] font-medium">
+                      {inquiry.firstName} {inquiry.lastName}
+                    </span>
+                    {!inquiry.isRead && <span className="badge badge-gold !text-[10px]">New</span>}
+                    {inquiry.service && (
+                      <span className="badge badge-grey !text-[10px]">{inquiry.service}</span>
+                    )}
                   </div>
-                  <div style={{ display: 'flex', gap: 16, fontSize: 12, color: 'var(--grey-mid)', marginBottom: 12 }}>
-                    <span>{inq.email}</span>
-                    {inq.phone && <span>{inq.phone}</span>}
-                    <span>{format(new Date(inq.createdAt), 'MMM d, yyyy h:mm a')}</span>
+
+                  <div className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+                    <a href={`mailto:${inquiry.email}`} className="hover:text-subtle">
+                      {inquiry.email}
+                    </a>
+                    {inquiry.phone && (
+                      <a href={`tel:${inquiry.phone}`} className="hover:text-subtle">
+                        {inquiry.phone}
+                      </a>
+                    )}
+                    <time dateTime={inquiry.createdAt}>
+                      {formatDateTime(inquiry.createdAt, "MMM d, yyyy 'at' h:mm a")}
+                    </time>
                   </div>
-                  {inq.subject && <p style={{ fontSize: 13, fontWeight: 500, marginBottom: 6 }}>{inq.subject}</p>}
-                  <p style={{ fontSize: 13, color: 'var(--grey-light)', lineHeight: 1.6 }}>{inq.message}</p>
+
+                  {inquiry.subject && (
+                    <p className="mb-1.5 text-[13px] font-medium">{inquiry.subject}</p>
+                  )}
+                  <p className="whitespace-pre-line text-[13px] leading-relaxed text-subtle">
+                    {inquiry.message}
+                  </p>
                 </div>
-                <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
-                  {!inq.isRead && (
-                    <button onClick={() => markRead.mutate(inq.id)} style={{ padding: '7px 14px', fontSize: 12, border: '1px solid var(--black-5)', borderRadius: 4, color: 'var(--grey-light)', cursor: 'pointer', background: 'transparent' }}>
+
+                <div className="flex shrink-0 gap-2">
+                  {!inquiry.isRead && (
+                    <button
+                      type="button"
+                      onClick={() => markRead.mutate(inquiry.id)}
+                      className="btn btn-ghost btn-sm"
+                    >
                       Mark read
                     </button>
                   )}
-                  <a href={`mailto:${inq.email}`} className="btn btn-gold" style={{ padding: '7px 14px', fontSize: 12 }}>Reply</a>
+                  <a
+                    href={`mailto:${inquiry.email}?subject=${encodeURIComponent(
+                      `Re: ${inquiry.subject || 'Your enquiry'} — Prince White Studio`,
+                    )}`}
+                    className="btn btn-gold btn-sm"
+                  >
+                    Reply
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setPendingDelete(inquiry)}
+                    aria-label="Delete inquiry"
+                    className="rounded-sm border border-danger/30 p-2 text-danger transition-colors hover:bg-danger/10"
+                  >
+                    <Trash2 size={15} />
+                  </button>
                 </div>
               </div>
-            </div>
+            </li>
           ))}
-          {inquiries.length === 0 && <div style={{ textAlign: 'center', padding: 60, color: 'var(--grey-mid)' }}>No inquiries found</div>}
-        </div>
+        </ul>
       )}
+
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => removeInquiry.mutate(pendingDelete.id)}
+        busy={removeInquiry.isPending}
+        destructive
+        title="Delete inquiry?"
+        confirmLabel="Delete"
+        message={`The message from ${pendingDelete?.firstName} ${pendingDelete?.lastName} will be permanently removed. This cannot be undone.`}
+      />
     </div>
   )
 }

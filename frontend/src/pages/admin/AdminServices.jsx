@@ -1,88 +1,230 @@
 // src/pages/admin/AdminServices.jsx
 import { useState } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import toast from 'react-hot-toast'
-import { Plus, Edit2, Trash2, X, Save, Loader } from 'lucide-react'
-import { serviceAPI } from '../../lib/api'
+import { Edit2, Plus, Save, Trash2 } from 'lucide-react'
+import { apiErrorMessage, serviceAPI } from '../../lib/api'
+import { naira } from '../../lib/format'
+import Modal from '../../components/ui/Modal'
+import ConfirmDialog from '../../components/ui/ConfirmDialog'
+import PageMeta from '../../components/ui/PageMeta'
+import Spinner from '../../components/ui/Spinner'
+import { PageLoader } from '../../components/ui/Spinner'
+
+const BLANK = { name: '', description: '', basePrice: '', sortOrder: 0, isActive: true }
 
 export default function AdminServices() {
-  const [modal, setModal] = useState(null) // null | 'create' | service object
-  const qc = useQueryClient()
-  const { register, handleSubmit, reset, setValue } = useForm()
+  const [editing, setEditing] = useState(null) // null | 'create' | service
+  const [pendingDelete, setPendingDelete] = useState(null)
+  const queryClient = useQueryClient()
 
-  const { data } = useQuery({ queryKey: ['admin-services'], queryFn: () => serviceAPI.adminAll().then(r => r.data) })
-  const services = data?.services || []
+  const { register, handleSubmit, reset, formState: { errors } } = useForm({ defaultValues: BLANK })
 
-  const openCreate = () => { reset({}); setModal('create') }
-  const openEdit = (s) => { reset(s); setValue('basePrice', s.basePrice); setModal(s) }
+  const { data, isPending } = useQuery({
+    queryKey: ['admin-services'],
+    queryFn: serviceAPI.adminAll,
+  })
+  const services = data?.services ?? []
+
+  const isCreating = editing === 'create'
+
+  const openCreate = () => {
+    reset(BLANK)
+    setEditing('create')
+  }
+
+  const openEdit = (service) => {
+    reset({
+      name: service.name,
+      description: service.description ?? '',
+      basePrice: service.basePrice,
+      sortOrder: service.sortOrder,
+      isActive: service.isActive,
+    })
+    setEditing(service)
+  }
+
+  // TanStack Query v5 takes a filters object; the array form used previously
+  // matched nothing, so the lists never refreshed after a save.
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ['admin-services'] })
+    queryClient.invalidateQueries({ queryKey: ['services'] })
+  }
 
   const saveMutation = useMutation({
-    mutationFn: (d) => modal === 'create' ? serviceAPI.create(d).then(r => r.data) : serviceAPI.update(modal.id, d).then(r => r.data),
-    onSuccess: () => { qc.invalidateQueries(['admin-services']); qc.invalidateQueries(['services']); toast.success(modal === 'create' ? 'Service created' : 'Service updated'); setModal(null) },
-    onError: () => toast.error('Failed to save'),
+    mutationFn: (values) =>
+      isCreating ? serviceAPI.create(values) : serviceAPI.update(editing.id, values),
+    onSuccess: () => {
+      refresh()
+      toast.success(isCreating ? 'Service created' : 'Service updated')
+      setEditing(null)
+    },
+    onError: (error) => toast.error(apiErrorMessage(error, 'Failed to save service')),
   })
 
   const deleteMutation = useMutation({
-    mutationFn: (id) => serviceAPI.delete(id).then(r => r.data),
-    onSuccess: () => { qc.invalidateQueries(['admin-services']); toast.success('Service deactivated') },
+    mutationFn: (id) => serviceAPI.remove(id),
+    onSuccess: () => {
+      refresh()
+      toast.success('Service deactivated')
+      setPendingDelete(null)
+    },
+    onError: (error) => toast.error(apiErrorMessage(error, 'Failed to deactivate')),
   })
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 32 }}>
-        <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 32 }}>Services</h1>
-        <button onClick={openCreate} className="btn btn-gold" style={{ padding: '10px 20px' }}><Plus size={16} /> Add Service</button>
-      </div>
+      <PageMeta title="Services — Admin" />
 
-      <div style={{ display: 'grid', gap: 12 }}>
-        {services.map(s => (
-          <div key={s.id} style={{ background: 'var(--black-2)', border: '1px solid var(--black-5)', borderRadius: 8, padding: '20px 24px', display: 'flex', alignItems: 'center', gap: 16 }}>
-            <div style={{ flex: 1 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 4 }}>
-                <h3 style={{ fontFamily: 'var(--font-display)', fontSize: 20 }}>{s.name}</h3>
-                {!s.isActive && <span className="badge badge-grey" style={{ fontSize: 10 }}>INACTIVE</span>}
-              </div>
-              <p style={{ fontSize: 13, color: 'var(--grey-light)', marginBottom: 4 }}>{s.description}</p>
-              <p style={{ fontSize: 15, color: 'var(--gold)', fontWeight: 500 }}>₦{Number(s.basePrice).toLocaleString()}</p>
-            </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button onClick={() => openEdit(s)} style={{ padding: '8px', color: 'var(--grey-light)', border: '1px solid var(--black-5)', borderRadius: 4 }}><Edit2 size={15} /></button>
-              <button onClick={() => { if (confirm('Deactivate this service?')) deleteMutation.mutate(s.id) }} style={{ padding: '8px', color: '#f87171', border: '1px solid rgba(248,113,113,0.3)', borderRadius: 4 }}><Trash2 size={15} /></button>
-            </div>
-          </div>
-        ))}
-      </div>
+      <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
+        <h1 className="font-display text-3xl">Services</h1>
+        <button type="button" onClick={openCreate} className="btn btn-gold btn-sm">
+          <Plus size={16} /> Add Service
+        </button>
+      </header>
 
-      {/* Modal */}
-      {modal && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.8)', zIndex: 500, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-          <div style={{ background: 'var(--black-2)', border: '1px solid var(--black-5)', borderRadius: 8, padding: 32, width: '100%', maxWidth: 500 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 24 }}>
-              <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 24 }}>{modal === 'create' ? 'Add Service' : 'Edit Service'}</h2>
-              <button onClick={() => setModal(null)}><X size={20} color="var(--grey-light)" /></button>
-            </div>
-            <form onSubmit={handleSubmit(d => saveMutation.mutate(d))}>
-              <div style={{ marginBottom: 16 }}><label className="input-label">Service Name</label><input {...register('name', { required: true })} className="input-field" placeholder="e.g. Wedding Photography" /></div>
-              <div style={{ marginBottom: 16 }}><label className="input-label">Description</label><textarea {...register('description')} className="input-field" rows={3} style={{ resize: 'vertical' }} /></div>
-              <div style={{ marginBottom: 16 }}><label className="input-label">Base Price (₦)</label><input {...register('basePrice', { required: true, valueAsNumber: true })} type="number" className="input-field" placeholder="50000" /></div>
-              <div style={{ marginBottom: 24 }}><label className="input-label">Sort Order</label><input {...register('sortOrder', { valueAsNumber: true })} type="number" className="input-field" placeholder="0" /></div>
-              {modal !== 'create' && (
-                <div style={{ marginBottom: 24, display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <input {...register('isActive')} type="checkbox" id="isActive" style={{ accentColor: 'var(--gold)' }} />
-                  <label htmlFor="isActive" style={{ fontSize: 14 }}>Active (visible to clients)</label>
+      {isPending ? (
+        <PageLoader label="Loading services…" />
+      ) : (
+        <ul className="grid gap-3">
+          {services.map((service) => (
+            <li
+              key={service.id}
+              className="flex flex-wrap items-center gap-4 rounded-lg border border-line bg-surface px-6 py-5"
+            >
+              <div className="min-w-0 flex-1">
+                <div className="mb-1 flex flex-wrap items-center gap-3">
+                  <h2 className="font-display text-xl">{service.name}</h2>
+                  {!service.isActive && <span className="badge badge-grey !text-[10px]">Inactive</span>}
                 </div>
-              )}
-              <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
-                <button type="button" onClick={() => setModal(null)} className="btn btn-ghost" style={{ padding: '10px 20px' }}>Cancel</button>
-                <button type="submit" className="btn btn-gold" disabled={saveMutation.isPending}>
-                  {saveMutation.isPending ? <Loader size={15} style={{ animation: 'spin 1s linear infinite' }} /> : <><Save size={15} /> Save</>}
+                <p className="mb-1 text-[13px] text-subtle">{service.description}</p>
+                <p className="text-[15px] font-medium text-gold">{naira(service.basePrice)}</p>
+              </div>
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => openEdit(service)}
+                  aria-label={`Edit ${service.name}`}
+                  className="rounded-sm border border-line p-2 text-subtle transition-colors hover:border-line-strong hover:text-cream"
+                >
+                  <Edit2 size={15} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPendingDelete(service)}
+                  disabled={!service.isActive}
+                  aria-label={`Deactivate ${service.name}`}
+                  className="rounded-sm border border-danger/30 p-2 text-danger transition-colors hover:bg-danger/10 disabled:opacity-30"
+                >
+                  <Trash2 size={15} />
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
+            </li>
+          ))}
+        </ul>
       )}
+
+      <Modal
+        open={Boolean(editing)}
+        onClose={() => setEditing(null)}
+        title={isCreating ? 'Add Service' : 'Edit Service'}
+      >
+        <form onSubmit={handleSubmit((values) => saveMutation.mutate(values))} noValidate>
+          <div className="mb-4">
+            <label className="input-label" htmlFor="name">
+              Service Name
+            </label>
+            <input
+              id="name"
+              {...register('name', { required: 'Name is required' })}
+              className="input-field"
+              placeholder="e.g. Wedding Photography"
+            />
+            {errors.name && <p className="input-error">{errors.name.message}</p>}
+          </div>
+
+          <div className="mb-4">
+            <label className="input-label" htmlFor="description">
+              Description
+            </label>
+            <textarea
+              id="description"
+              rows={3}
+              {...register('description')}
+              className="input-field resize-y"
+            />
+          </div>
+
+          <div className="mb-4 grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="input-label" htmlFor="basePrice">
+                Base Price (₦)
+              </label>
+              <input
+                id="basePrice"
+                type="number"
+                min={0}
+                step={1000}
+                {...register('basePrice', {
+                  required: 'Price is required',
+                  valueAsNumber: true,
+                  min: { value: 0, message: 'Price cannot be negative' },
+                })}
+                className="input-field"
+                placeholder="50000"
+              />
+              {errors.basePrice && <p className="input-error">{errors.basePrice.message}</p>}
+            </div>
+            <div>
+              <label className="input-label" htmlFor="sortOrder">
+                Sort Order
+              </label>
+              <input
+                id="sortOrder"
+                type="number"
+                {...register('sortOrder', { valueAsNumber: true })}
+                className="input-field"
+                placeholder="0"
+              />
+            </div>
+          </div>
+
+          {!isCreating && (
+            <label className="mb-6 flex items-center gap-2 text-sm">
+              <input type="checkbox" {...register('isActive')} className="accent-gold" />
+              Active (visible to clients)
+            </label>
+          )}
+
+          <div className="flex justify-end gap-3">
+            <button type="button" onClick={() => setEditing(null)} className="btn btn-ghost btn-sm">
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-gold btn-sm" disabled={saveMutation.isPending}>
+              {saveMutation.isPending ? (
+                <Spinner />
+              ) : (
+                <>
+                  <Save size={15} /> Save
+                </>
+              )}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => deleteMutation.mutate(pendingDelete.id)}
+        busy={deleteMutation.isPending}
+        destructive
+        title="Deactivate service?"
+        confirmLabel="Deactivate"
+        message={`"${pendingDelete?.name}" will be hidden from clients. Existing bookings keep their service details, and you can reactivate it at any time.`}
+      />
     </div>
   )
 }

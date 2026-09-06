@@ -4,54 +4,84 @@ import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { ArrowRight } from 'lucide-react'
 import { serviceAPI } from '../lib/api'
+import { naira } from '../lib/format'
+import PageMeta from '../components/ui/PageMeta'
+import { PageLoader } from '../components/ui/Spinner'
 
 export default function ServicesPage() {
-  const { data, isLoading } = useQuery({ queryKey: ['services'], queryFn: () => serviceAPI.getAll().then(r => r.data) })
-  const services = data?.services || []
+  const { data, isPending } = useQuery({ queryKey: ['services'], queryFn: serviceAPI.getAll })
+  const services = data?.services ?? []
 
   return (
-    <div style={{ paddingTop: 100 }}>
+    <div className="pt-25">
+      <PageMeta
+        title="Services & Pricing"
+        description="Wedding, pre-wedding, model, corporate, maternity, graduation and editorial photography in Lagos. See starting prices and book a session online."
+      />
+
       <section className="section-sm">
-        <div className="container">
+        <div className="container-page">
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
-            <span className="badge badge-gold" style={{ marginBottom: 16 }}>What We Offer</span>
-            <h1 className="display" style={{ fontSize: 'clamp(40px, 6vw, 72px)', marginBottom: 16 }}>Our <em style={{ color: 'var(--gold)' }}>Services</em></h1>
-            <p style={{ fontSize: 16, color: 'var(--grey-light)', maxWidth: 560, lineHeight: 1.7 }}>Every session crafted with precision, passion, and artistry. Prices are starting rates — final quote based on requirements.</p>
+            <span className="badge badge-gold mb-4">What We Offer</span>
+            <h1 className="display mb-4 text-[clamp(2.5rem,6vw,4.5rem)]">
+              Our <em className="not-italic text-gold italic">Services</em>
+            </h1>
+            <p className="max-w-xl text-base leading-relaxed text-subtle">
+              Every session crafted with precision, passion, and artistry. Prices are starting rates —
+              your final quote depends on your requirements.
+            </p>
           </motion.div>
         </div>
       </section>
+
       <section className="section-sm">
-        <div className="container">
-          {isLoading ? <div style={{ display: 'flex', justifyContent: 'center', padding: 60 }}><div className="spinner" /></div> : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: 2 }}>
-              {services.map((s, i) => (
-                <motion.div key={s.id} initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: i * 0.06 }}
-                  style={{ padding: '32px', background: 'var(--black-2)', border: '1px solid var(--black-5)', transition: 'all 0.2s' }}
-                  onMouseEnter={e => { e.currentTarget.style.borderColor = 'var(--gold)'; e.currentTarget.style.background = 'var(--black-3)' }}
-                  onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--black-5)'; e.currentTarget.style.background = 'var(--black-2)' }}>
-                  <p style={{ fontSize: 11, color: 'var(--gold)', letterSpacing: '0.15em', textTransform: 'uppercase', marginBottom: 12 }}>0{i + 1}</p>
-                  <h3 style={{ fontFamily: 'var(--font-display)', fontSize: 26, fontWeight: 400, marginBottom: 12 }}>{s.name}</h3>
-                  <p style={{ fontSize: 13, color: 'var(--grey-light)', lineHeight: 1.7, marginBottom: 24, flex: 1 }}>{s.description}</p>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 20, borderTop: '1px solid var(--black-5)' }}>
+        <div className="container-page">
+          {isPending ? (
+            <PageLoader label="Loading services…" />
+          ) : (
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(20rem,1fr))] gap-0.5">
+              {services.map((service, index) => (
+                <motion.article
+                  key={service.id}
+                  initial={{ opacity: 0, y: 20 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true }}
+                  transition={{ delay: index * 0.06 }}
+                  className="flex flex-col border border-line bg-surface p-8 transition-colors hover:border-gold hover:bg-surface-2"
+                >
+                  <p className="mb-3 text-[11px] uppercase tracking-[0.15em] text-gold">
+                    {String(index + 1).padStart(2, '0')}
+                  </p>
+                  <h2 className="mb-3 font-display text-[26px]">{service.name}</h2>
+                  <p className="mb-6 flex-1 text-[13px] leading-relaxed text-subtle">
+                    {service.description}
+                  </p>
+
+                  <div className="flex flex-wrap items-center justify-between gap-4 border-t border-line pt-5">
                     <div>
-                      <p style={{ fontSize: 11, color: 'var(--grey-mid)', marginBottom: 2 }}>Starting from</p>
-                      <p style={{ fontSize: 20, color: 'var(--gold)', fontWeight: 500 }}>₦{Number(s.basePrice).toLocaleString()}</p>
+                      <p className="mb-0.5 text-[11px] text-muted">Starting from</p>
+                      <p className="text-xl font-medium text-gold">{naira(service.basePrice)}</p>
                     </div>
-                    <Link to={`/book?service=${s.id}`} className="btn btn-gold" style={{ padding: '10px 20px', fontSize: 12 }}>
+                    <Link to={`/book?service=${service.id}`} className="btn btn-gold btn-sm">
                       Book Now <ArrowRight size={14} />
                     </Link>
                   </div>
-                </motion.div>
+                </motion.article>
               ))}
             </div>
           )}
         </div>
       </section>
-      <section style={{ padding: '80px 0', background: 'var(--black-2)', borderTop: '1px solid var(--black-5)' }}>
-        <div className="container" style={{ textAlign: 'center' }}>
-          <h2 className="display" style={{ fontSize: 40, marginBottom: 12 }}>Not sure what you need?</h2>
-          <p style={{ fontSize: 15, color: 'var(--grey-light)', maxWidth: 480, margin: '0 auto 28px' }}>Send us a message and we'll help you choose the perfect package.</p>
-          <Link to="/contact" className="btn btn-outline">Get in Touch</Link>
+
+      <section className="border-t border-line bg-surface py-20">
+        <div className="container-page text-center">
+          <h2 className="display mb-3 text-4xl">Not sure what you need?</h2>
+          <p className="mx-auto mb-7 max-w-md text-[15px] text-subtle">
+            Send us a message and we&apos;ll help you choose the perfect package.
+          </p>
+          <Link to="/contact" className="btn btn-outline">
+            Get in Touch
+          </Link>
         </div>
       </section>
     </div>

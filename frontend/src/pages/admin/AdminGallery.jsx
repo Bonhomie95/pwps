@@ -1,356 +1,405 @@
 // src/pages/admin/AdminGallery.jsx
-import { useState, useRef } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
-import { galleryAPI } from '../../lib/api'
-import { Upload, Trash2, Star, X, Plus, Loader, Image, Video, EyeOff, Eye } from 'lucide-react'
+import { Eye, EyeOff, Image as ImageIcon, Plus, Star, Trash2, Upload, Video, X } from 'lucide-react'
+import { apiErrorMessage, galleryAPI } from '../../lib/api'
+import PageMeta from '../../components/ui/PageMeta'
+import Spinner, { PageLoader } from '../../components/ui/Spinner'
+import ConfirmDialog from '../../components/ui/ConfirmDialog'
 
 export default function AdminGallery() {
-  const [activeCategory, setActiveCategory] = useState(null)
-  const [uploading, setUploading] = useState(false)
+  const [activeCategoryId, setActiveCategoryId] = useState(null)
   const [showDisabled, setShowDisabled] = useState(false)
   const [showAddCategory, setShowAddCategory] = useState(false)
-  const [newCatName, setNewCatName] = useState('')
-  const fileRef = useRef()
-  const qc = useQueryClient()
+  const [newCategoryName, setNewCategoryName] = useState('')
+  const [pendingDelete, setPendingDelete] = useState(null)
+  const [uploadProgress, setUploadProgress] = useState(null) // { done, total }
+  const [isDropTarget, setIsDropTarget] = useState(false)
 
-  // Always fetch ALL categories (including disabled) — admin endpoint
-  const { data: catData, isLoading: catsLoading } = useQuery({
+  const fileInputRef = useRef(null)
+  const newCategoryRef = useRef(null)
+  const queryClient = useQueryClient()
+
+  // Focus the field when the inline form opens, without an autoFocus attribute
+  // (which would also steal focus on a plain page load).
+  useEffect(() => {
+    if (showAddCategory) newCategoryRef.current?.focus()
+  }, [showAddCategory])
+
+  const { data: categoriesData, isPending: loadingCategories } = useQuery({
     queryKey: ['admin-all-categories'],
-    queryFn: () => galleryAPI.adminGetCategories().then(r => r.data),
+    queryFn: galleryAPI.adminGetCategories,
   })
 
-  const { data: mediaData, isLoading: mediaLoading } = useQuery({
+  const allCategories = categoriesData?.categories ?? []
+  // Derived from the query rather than held in state, so the selected category's
+  // counts and flags stay fresh after an upload or a toggle.
+  const activeCategory = allCategories.find((c) => c.id === activeCategoryId) ?? null
+
+  const activeCount = allCategories.filter((c) => c.isActive).length
+  const disabledCount = allCategories.length - activeCount
+  const visibleCategories = showDisabled ? allCategories : allCategories.filter((c) => c.isActive)
+
+  const { data: mediaData, isPending: loadingMedia } = useQuery({
     queryKey: ['category-media', activeCategory?.slug],
-    queryFn: () => galleryAPI.getCategory(activeCategory.slug).then(r => r.data),
-    enabled: !!activeCategory,
+    queryFn: () => galleryAPI.getCategory(activeCategory.slug),
+    enabled: Boolean(activeCategory),
   })
+  const media = mediaData?.category?.media ?? []
 
-  const allCategories = catData?.categories || []
-  const activeCount   = allCategories.filter(c => c.isActive !== false).length
-  const disabledCount = allCategories.filter(c => c.isActive === false).length
-  const visibleCategories = showDisabled
-    ? allCategories
-    : allCategories.filter(c => c.isActive !== false)
-
-  const media = mediaData?.category?.media || []
-
-  // ── Upload ──────────────────────────────────────────────────────────────────
-  const handleUpload = async (files) => {
-    if (!activeCategory) return toast.error('Select a category first')
-    if (activeCategory.isActive === false) return toast.error('Enable this category before uploading')
-    setUploading(true)
-    for (const file of files) {
-      const fd = new FormData()
-      fd.append('file', file)
-      fd.append('categoryId', activeCategory.id)
-      try {
-        await galleryAPI.upload(fd)
-        toast.success(`${file.name} uploaded`)
-      } catch {
-        toast.error(`Failed: ${file.name}`)
-      }
-    }
-    setUploading(false)
-    qc.invalidateQueries(['category-media', activeCategory.slug])
-    qc.invalidateQueries(['admin-all-categories'])
-    qc.invalidateQueries(['categories'])
-    if (fileRef.current) fileRef.current.value = ''
+  const refreshCategories = () => {
+    queryClient.invalidateQueries({ queryKey: ['admin-all-categories'] })
+    queryClient.invalidateQueries({ queryKey: ['categories'] })
+  }
+  const refreshMedia = () => {
+    queryClient.invalidateQueries({ queryKey: ['category-media'] })
+    queryClient.invalidateQueries({ queryKey: ['featured-media'] })
   }
 
-  // ── Media mutations ─────────────────────────────────────────────────────────
-  const deleteMutation = useMutation({
-    mutationFn: (id) => galleryAPI.deleteMedia(id).then(r => r.data),
+  // ── Upload ────────────────────────────────────────────────────────────────
+  const uploading = uploadProgress !== null
+
+  const handleUpload = async (files) => {
+    if (!activeCategory) return toast.error('Select a category first')
+    if (!activeCategory.isActive) return toast.error('Enable this category before uploading')
+    if (files.length === 0) return
+
+    setUploadProgress({ done: 0, total: files.length })
+    let failures = 0
+
+    for (const [index, file] of files.entries()) {
+      const formData = new FormData()
+      formData.append('file', file)
+      formData.append('categoryId', activeCategory.id)
+      try {
+        await galleryAPI.upload(formData)
+      } catch (error) {
+        failures += 1
+        toast.error(`${file.name}: ${apiErrorMessage(error, 'upload failed')}`)
+      }
+      setUploadProgress({ done: index + 1, total: files.length })
+    }
+
+    setUploadProgress(null)
+    if (failures < files.length) {
+      toast.success(`${files.length - failures} of ${files.length} uploaded`)
+    }
+    refreshCategories()
+    refreshMedia()
+    if (fileInputRef.current) fileInputRef.current.value = ''
+  }
+
+  // ── Mutations ─────────────────────────────────────────────────────────────
+  const deleteMedia = useMutation({
+    mutationFn: galleryAPI.deleteMedia,
     onSuccess: () => {
-      qc.invalidateQueries(['category-media', activeCategory?.slug])
-      qc.invalidateQueries(['admin-all-categories'])
-      toast.success('Deleted')
+      refreshMedia()
+      refreshCategories()
+      toast.success('Media deleted')
+      setPendingDelete(null)
     },
+    onError: (error) => toast.error(apiErrorMessage(error, 'Delete failed')),
   })
 
   const toggleFeatured = useMutation({
-    mutationFn: ({ id, isFeatured }) =>
-      galleryAPI.updateMedia(id, { isFeatured: !isFeatured }).then(r => r.data),
-    onSuccess: () => qc.invalidateQueries(['category-media', activeCategory?.slug]),
+    mutationFn: ({ id, isFeatured }) => galleryAPI.updateMedia(id, { isFeatured: !isFeatured }),
+    onSuccess: refreshMedia,
+    onError: (error) => toast.error(apiErrorMessage(error, 'Could not update')),
   })
 
-  // ── Category enable/disable ─────────────────────────────────────────────────
   const toggleActive = useMutation({
-    mutationFn: ({ id, isActive }) =>
-      galleryAPI.updateCategory(id, { isActive: !isActive }).then(r => r.data),
-    onSuccess: (_, vars) => {
-      qc.invalidateQueries(['admin-all-categories'])
-      qc.invalidateQueries(['categories'])
-      const wasActive = vars.isActive !== false
-      toast.success(wasActive ? 'Category disabled' : 'Category enabled')
-      // Deselect if we just disabled the active one
-      if (activeCategory?.id === vars.id && wasActive) setActiveCategory(null)
+    mutationFn: ({ id, isActive }) => galleryAPI.updateCategory(id, { isActive: !isActive }),
+    onSuccess: (_data, variables) => {
+      refreshCategories()
+      toast.success(variables.isActive ? 'Category disabled' : 'Category enabled')
     },
+    onError: (error) => toast.error(apiErrorMessage(error, 'Could not update category')),
   })
 
-  // ── Add category ────────────────────────────────────────────────────────────
-  const addCategoryMutation = useMutation({
-    mutationFn: (name) =>
-      galleryAPI.createCategory({ name, sortOrder: allCategories.length }).then(r => r.data),
-    onSuccess: () => {
-      qc.invalidateQueries(['admin-all-categories'])
-      qc.invalidateQueries(['categories'])
+  const addCategory = useMutation({
+    mutationFn: (name) => galleryAPI.createCategory({ name, sortOrder: allCategories.length }),
+    onSuccess: ({ category }) => {
+      refreshCategories()
       setShowAddCategory(false)
-      setNewCatName('')
+      setNewCategoryName('')
+      setActiveCategoryId(category.id)
       toast.success('Category created')
     },
+    onError: (error) => toast.error(apiErrorMessage(error, 'Could not create category')),
   })
 
   return (
     <div>
-      {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24, flexWrap: 'wrap', gap: 12 }}>
+      <PageMeta title="Gallery — Admin" />
+
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 32 }}>Gallery Manager</h1>
-          <p style={{ fontSize: 13, color: 'var(--grey-light)', marginTop: 2 }}>
+          <h1 className="font-display text-3xl">Gallery Manager</h1>
+          <p className="mt-0.5 text-[13px] text-subtle">
             {activeCount} active{disabledCount > 0 ? `, ${disabledCount} disabled` : ''}
           </p>
         </div>
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          {activeCategory?.isActive !== false && (
-            <>
-              <input ref={fileRef} type="file" multiple accept="image/*,video/*"
-                style={{ display: 'none' }}
-                onChange={e => handleUpload(Array.from(e.target.files))} />
-              <button onClick={() => fileRef.current?.click()}
-                className="btn btn-gold" style={{ padding: '10px 18px', fontSize: 13 }}
-                disabled={uploading || !activeCategory}>
-                {uploading
-                  ? <Loader size={14} style={{ animation: 'spin 1s linear infinite' }} />
-                  : <><Upload size={14} /> Upload</>}
-              </button>
-            </>
-          )}
 
-          {/* Show/hide disabled toggle — only show if there are disabled categories */}
+        <div className="flex flex-wrap gap-2.5">
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            accept="image/jpeg,image/png,image/webp,image/avif,video/mp4,video/quicktime"
+            className="hidden"
+            onChange={(event) => handleUpload(Array.from(event.target.files ?? []))}
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={uploading || !activeCategory?.isActive}
+            className="btn btn-gold btn-sm"
+          >
+            {uploading ? (
+              <>
+                <Spinner /> {uploadProgress.done}/{uploadProgress.total}
+              </>
+            ) : (
+              <>
+                <Upload size={14} /> Upload
+              </>
+            )}
+          </button>
+
           {disabledCount > 0 && (
-            <button onClick={() => setShowDisabled(s => !s)}
-              className="btn btn-ghost" style={{ padding: '10px 16px', fontSize: 12 }}>
-              {showDisabled
-                ? <><Eye size={13} /> Hide disabled ({disabledCount})</>
-                : <><EyeOff size={13} /> Show disabled ({disabledCount})</>}
+            <button
+              type="button"
+              onClick={() => setShowDisabled((v) => !v)}
+              className="btn btn-ghost btn-sm"
+            >
+              {showDisabled ? <Eye size={13} /> : <EyeOff size={13} />}
+              {showDisabled ? 'Hide' : 'Show'} disabled ({disabledCount})
             </button>
           )}
 
-          <button onClick={() => setShowAddCategory(true)}
-            className="btn btn-outline" style={{ padding: '10px 16px', fontSize: 13 }}>
+          <button
+            type="button"
+            onClick={() => setShowAddCategory(true)}
+            className="btn btn-outline btn-sm"
+          >
             <Plus size={14} /> New Category
           </button>
         </div>
-      </div>
+      </header>
 
-      {/* Add category inline form */}
       {showAddCategory && (
-        <div style={{
-          background: 'var(--black-2)', border: '1px solid var(--gold)',
-          borderRadius: 8, padding: 16, marginBottom: 20,
-          display: 'flex', gap: 10, alignItems: 'center',
-        }}>
+        <div className="mb-5 flex items-center gap-2.5 rounded-lg border border-gold bg-surface p-4">
           <input
-            value={newCatName}
-            onChange={e => setNewCatName(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && newCatName.trim() && addCategoryMutation.mutate(newCatName.trim())}
-            className="input-field" style={{ flex: 1 }}
-            placeholder="Category name (e.g. Maternity)..." autoFocus />
+            value={newCategoryName}
+            onChange={(event) => setNewCategoryName(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && newCategoryName.trim()) {
+                addCategory.mutate(newCategoryName.trim())
+              }
+              if (event.key === 'Escape') setShowAddCategory(false)
+            }}
+            className="input-field flex-1"
+            placeholder="Category name (e.g. Maternity)…"
+            aria-label="New category name"
+            ref={newCategoryRef}
+          />
           <button
-            onClick={() => addCategoryMutation.mutate(newCatName.trim())}
-            className="btn btn-gold"
-            disabled={!newCatName.trim() || addCategoryMutation.isPending}>
-            {addCategoryMutation.isPending
-              ? <Loader size={13} style={{ animation: 'spin 1s linear infinite' }} />
-              : 'Create'}
+            type="button"
+            onClick={() => addCategory.mutate(newCategoryName.trim())}
+            disabled={!newCategoryName.trim() || addCategory.isPending}
+            className="btn btn-gold btn-sm"
+          >
+            {addCategory.isPending ? <Spinner /> : 'Create'}
           </button>
-          <button onClick={() => { setShowAddCategory(false); setNewCatName('') }}
-            style={{ color: 'var(--grey-light)', padding: 6 }}>
+          <button
+            type="button"
+            onClick={() => {
+              setShowAddCategory(false)
+              setNewCategoryName('')
+            }}
+            aria-label="Cancel"
+            className="p-1.5 text-subtle hover:text-cream"
+          >
             <X size={17} />
           </button>
         </div>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: '220px 1fr', gap: 20 }}>
-
-        {/* ── Category sidebar ── */}
-        <div style={{
-          background: 'var(--black-2)', border: '1px solid var(--black-5)',
-          borderRadius: 8, overflow: 'hidden', height: 'fit-content',
-        }}>
-          {catsLoading && (
-            <div style={{ padding: 20, display: 'flex', justifyContent: 'center' }}>
-              <div className="spinner" style={{ width: 18, height: 18 }} />
+      <div className="grid gap-5 lg:grid-cols-[14rem_1fr]">
+        {/* Category list */}
+        <div className="h-fit overflow-hidden rounded-lg border border-line bg-surface">
+          {loadingCategories && (
+            <div className="flex justify-center p-5">
+              <Spinner />
             </div>
           )}
 
-          {!catsLoading && visibleCategories.length === 0 && (
-            <p style={{ padding: '16px', fontSize: 13, color: 'var(--grey-mid)' }}>
-              No categories yet
-            </p>
+          {!loadingCategories && visibleCategories.length === 0 && (
+            <p className="p-4 text-[13px] text-muted">No categories yet</p>
           )}
 
-          {visibleCategories.map(cat => {
-            const isDisabled = cat.isActive === false
-            const isSelected = activeCategory?.id === cat.id
+          {visibleCategories.map((category) => {
+            const isSelected = activeCategory?.id === category.id
             return (
-              <div key={cat.id} style={{
-                display: 'flex', alignItems: 'stretch',
-                borderBottom: '1px solid var(--black-5)',
-                borderLeft: `2px solid ${isSelected ? 'var(--gold)' : 'transparent'}`,
-                background: isSelected ? 'var(--gold-subtle)' : 'transparent',
-                opacity: isDisabled ? 0.5 : 1,
-                transition: 'all 0.15s',
-              }}>
-                {/* Select button */}
+              <div
+                key={category.id}
+                className={`flex items-stretch border-b border-line border-l-2 transition-colors last:border-b-0 ${
+                  isSelected ? 'border-l-gold bg-gold/6' : 'border-l-transparent'
+                } ${category.isActive ? '' : 'opacity-50'}`}
+              >
                 <button
-                  onClick={() => setActiveCategory(cat)}
-                  style={{
-                    flex: 1, padding: '12px 12px', textAlign: 'left', fontSize: 13,
-                    color: isSelected ? 'var(--gold)' : isDisabled ? 'var(--grey-mid)' : 'var(--white)',
-                    background: 'transparent', cursor: 'pointer',
-                    display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6,
-                    minWidth: 0,
-                  }}>
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {cat.name}
-                  </span>
-                  <span style={{ fontSize: 11, color: 'var(--grey-mid)', flexShrink: 0 }}>
-                    {cat._count?.media || 0}
-                  </span>
+                  type="button"
+                  onClick={() => setActiveCategoryId(category.id)}
+                  aria-pressed={isSelected}
+                  className={`flex min-w-0 flex-1 items-center justify-between gap-1.5 px-3 py-3 text-left text-[13px] ${
+                    isSelected ? 'text-gold' : category.isActive ? 'text-cream' : 'text-muted'
+                  }`}
+                >
+                  <span className="truncate">{category.name}</span>
+                  <span className="shrink-0 text-[11px] text-muted">{category.mediaCount ?? 0}</span>
                 </button>
 
-                {/* Disable / Enable icon */}
                 <button
-                  onClick={() => toggleActive.mutate({ id: cat.id, isActive: cat.isActive })}
-                  title={isDisabled ? 'Enable category' : 'Disable category'}
-                  style={{
-                    padding: '0 10px',
-                    borderLeft: '1px solid var(--black-5)',
-                    color: isDisabled ? '#34d399' : 'var(--grey-mid)',
-                    background: 'transparent', cursor: 'pointer', flexShrink: 0,
-                    display: 'flex', alignItems: 'center',
-                    transition: 'color 0.15s',
-                  }}
-                  onMouseEnter={e => e.currentTarget.style.color = isDisabled ? '#34d399' : '#f87171'}
-                  onMouseLeave={e => e.currentTarget.style.color = isDisabled ? '#34d399' : 'var(--grey-mid)'}>
-                  {isDisabled ? <Eye size={14} /> : <EyeOff size={14} />}
+                  type="button"
+                  onClick={() =>
+                    toggleActive.mutate({ id: category.id, isActive: category.isActive })
+                  }
+                  title={category.isActive ? 'Disable category' : 'Enable category'}
+                  aria-label={`${category.isActive ? 'Disable' : 'Enable'} ${category.name}`}
+                  className={`flex shrink-0 items-center border-l border-line px-2.5 transition-colors ${
+                    category.isActive ? 'text-muted hover:text-danger' : 'text-success'
+                  }`}
+                >
+                  {category.isActive ? <EyeOff size={14} /> : <Eye size={14} />}
                 </button>
               </div>
             )
           })}
         </div>
 
-        {/* ── Media panel ── */}
+        {/* Media panel */}
         <div>
           {!activeCategory ? (
-            <div style={{
-              display: 'flex', flexDirection: 'column', gap: 8,
-              alignItems: 'center', justifyContent: 'center',
-              height: 280, background: 'var(--black-2)',
-              border: '1px solid var(--black-5)', borderRadius: 8,
-              color: 'var(--grey-mid)',
-            }}>
-              <Image size={32} style={{ opacity: 0.25 }} />
-              <p style={{ fontSize: 14 }}>Select a category to manage its media</p>
+            <div className="flex h-70 flex-col items-center justify-center gap-2 rounded-lg border border-line bg-surface text-muted">
+              <ImageIcon size={32} className="opacity-25" aria-hidden="true" />
+              <p className="text-sm">Select a category to manage its media</p>
             </div>
           ) : (
             <>
-              {/* Panel header */}
-              <div style={{ marginBottom: 14 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <h3 style={{ fontFamily: 'var(--font-display)', fontSize: 22 }}>{activeCategory.name}</h3>
-                  {activeCategory.isActive === false && (
-                    <span className="badge badge-grey" style={{ fontSize: 10 }}>DISABLED</span>
+              <div className="mb-3.5">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <h2 className="font-display text-[22px]">{activeCategory.name}</h2>
+                  {!activeCategory.isActive && (
+                    <span className="badge badge-grey !text-[10px]">Disabled</span>
                   )}
                 </div>
-                <p style={{ fontSize: 13, color: 'var(--grey-light)', marginTop: 2 }}>
-                  {media.length} item{media.length !== 1 ? 's' : ''}
-                  {activeCategory.isActive !== false && ' · drag & drop or click Upload'}
+                <p className="mt-0.5 text-[13px] text-subtle">
+                  {media.length} item{media.length === 1 ? '' : 's'}
+                  {activeCategory.isActive && ' · drag and drop files here, or click Upload'}
                 </p>
               </div>
 
-              {/* Disabled warning */}
-              {activeCategory.isActive === false && (
-                <div style={{
-                  background: 'rgba(239,68,68,0.07)', border: '1px solid rgba(239,68,68,0.2)',
-                  borderRadius: 6, padding: '10px 14px', marginBottom: 14,
-                  fontSize: 13, color: '#f87171', display: 'flex', alignItems: 'center', gap: 8,
-                }}>
-                  <EyeOff size={14} />
-                  This category is disabled — hidden from the public gallery. Click the eye icon to re-enable it.
-                </div>
+              {!activeCategory.isActive && (
+                <p className="mb-3.5 flex items-center gap-2 rounded-md border border-danger/20 bg-danger/5 px-3.5 py-2.5 text-[13px] text-danger">
+                  <EyeOff size={14} aria-hidden="true" />
+                  This category is hidden from the public gallery. Use the eye icon to re-enable it.
+                </p>
               )}
 
-              {/* Drop zone / grid */}
               <div
-                onDragOver={e => e.preventDefault()}
-                onDrop={e => {
-                  e.preventDefault()
-                  if (activeCategory.isActive !== false) handleUpload(Array.from(e.dataTransfer.files))
+                onDragOver={(event) => {
+                  event.preventDefault()
+                  if (activeCategory.isActive) setIsDropTarget(true)
                 }}
-                style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 10 }}>
-
-                {mediaLoading && (
-                  <div style={{ gridColumn: '1/-1', display: 'flex', justifyContent: 'center', padding: 40 }}>
-                    <div className="spinner" />
+                onDragLeave={() => setIsDropTarget(false)}
+                onDrop={(event) => {
+                  event.preventDefault()
+                  setIsDropTarget(false)
+                  if (activeCategory.isActive) {
+                    handleUpload(Array.from(event.dataTransfer.files ?? []))
+                  }
+                }}
+                className={`grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2.5 rounded-lg transition-colors ${
+                  isDropTarget ? 'outline-2 outline-dashed outline-gold' : ''
+                }`}
+              >
+                {loadingMedia && (
+                  <div className="col-span-full flex justify-center py-10">
+                    <PageLoader label="Loading media…" />
                   </div>
                 )}
 
-                {!mediaLoading && media.map(item => (
-                  <div key={item.id} style={{
-                    position: 'relative', borderRadius: 4, overflow: 'hidden',
-                    aspectRatio: '1', background: 'var(--black-4)',
-                  }}>
-                    {item.type === 'VIDEO' ? (
-                      <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative', background: 'var(--black-3)' }}>
-                        {item.thumbnailUrl && (
-                          <img src={item.thumbnailUrl} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: 0.55 }} />
-                        )}
-                        <div style={{ position: 'relative', zIndex: 1, width: 30, height: 30, borderRadius: '50%', background: 'rgba(212,175,55,0.8)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                          <Video size={13} color="black" />
-                        </div>
-                      </div>
-                    ) : (
-                      <img src={item.thumbnailUrl || item.url} alt=""
-                        style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                    )}
-
-                    {/* Hover actions */}
+                {!loadingMedia &&
+                  media.map((item) => (
                     <div
-                      style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0)', transition: 'background 0.2s', display: 'flex', alignItems: 'flex-end' }}
-                      onMouseEnter={e => e.currentTarget.style.background = 'rgba(0,0,0,0.55)'}
-                      onMouseLeave={e => e.currentTarget.style.background = 'rgba(0,0,0,0)'}>
-                      <div style={{ display: 'flex', gap: 5, padding: 7, width: '100%', justifyContent: 'flex-end' }}>
+                      key={item.id}
+                      className="group relative aspect-square overflow-hidden rounded-sm bg-surface-3"
+                    >
+                      {item.type === 'VIDEO' ? (
+                        <div className="relative flex size-full items-center justify-center bg-surface-2">
+                          {item.thumbnailUrl && (
+                            <img
+                              src={item.thumbnailUrl}
+                              alt=""
+                              loading="lazy"
+                              className="absolute inset-0 size-full object-cover opacity-55"
+                            />
+                          )}
+                          <span className="relative z-10 flex size-7.5 items-center justify-center rounded-full bg-gold/80">
+                            <Video size={13} className="text-ink" />
+                          </span>
+                        </div>
+                      ) : (
+                        <img
+                          src={item.thumbnailUrl || item.url}
+                          alt={item.altText || ''}
+                          loading="lazy"
+                          className="size-full object-cover"
+                        />
+                      )}
+
+                      {item.isFeatured && (
+                        <span className="absolute left-1.5 top-1.5 rounded-sm bg-black/70 p-1">
+                          <Star size={11} className="fill-gold text-gold" />
+                        </span>
+                      )}
+
+                      {/* Focus-visible keeps these reachable by keyboard, not just hover. */}
+                      <div className="absolute inset-0 flex items-end justify-end gap-1.5 bg-black/0 p-1.5 opacity-0 transition-all group-focus-within:bg-black/55 group-focus-within:opacity-100 group-hover:bg-black/55 group-hover:opacity-100">
                         <button
-                          onClick={() => toggleFeatured.mutate({ id: item.id, isFeatured: item.isFeatured })}
+                          type="button"
+                          onClick={() =>
+                            toggleFeatured.mutate({ id: item.id, isFeatured: item.isFeatured })
+                          }
                           title={item.isFeatured ? 'Remove from featured' : 'Feature on homepage'}
-                          style={{ padding: 5, background: 'rgba(0,0,0,0.7)', border: 'none', borderRadius: 4, cursor: 'pointer' }}>
-                          <Star size={13} fill={item.isFeatured ? 'var(--gold)' : 'none'} color={item.isFeatured ? 'var(--gold)' : 'white'} />
+                          aria-label={item.isFeatured ? 'Remove from featured' : 'Feature on homepage'}
+                          className="rounded-sm bg-black/70 p-1.5"
+                        >
+                          <Star
+                            size={13}
+                            className={item.isFeatured ? 'fill-gold text-gold' : 'text-white'}
+                          />
                         </button>
                         <button
-                          onClick={() => { if (confirm('Delete this media permanently?')) deleteMutation.mutate(item.id) }}
-                          style={{ padding: 5, background: 'rgba(0,0,0,0.7)', border: 'none', borderRadius: 4, cursor: 'pointer' }}>
-                          <Trash2 size={13} color="#f87171" />
+                          type="button"
+                          onClick={() => setPendingDelete(item)}
+                          aria-label="Delete media"
+                          className="rounded-sm bg-black/70 p-1.5"
+                        >
+                          <Trash2 size={13} className="text-danger" />
                         </button>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  ))}
 
-                {!mediaLoading && media.length === 0 && (
-                  <div style={{
-                    gridColumn: '1/-1', display: 'flex', flexDirection: 'column',
-                    alignItems: 'center', justifyContent: 'center', height: 190,
-                    border: '2px dashed var(--black-5)', borderRadius: 8,
-                    color: 'var(--grey-mid)', gap: 8,
-                  }}>
-                    <Image size={28} style={{ opacity: 0.4 }} />
-                    <p style={{ fontSize: 13 }}>
-                      {activeCategory.isActive === false
-                        ? 'Enable this category to start uploading'
-                        : 'No media yet — drop files here or click Upload'}
+                {!loadingMedia && media.length === 0 && (
+                  <div className="col-span-full flex h-48 flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-line text-muted">
+                    <ImageIcon size={28} className="opacity-40" aria-hidden="true" />
+                    <p className="text-[13px]">
+                      {activeCategory.isActive
+                        ? 'No media yet — drop files here or click Upload'
+                        : 'Enable this category to start uploading'}
                     </p>
                   </div>
                 )}
@@ -359,6 +408,17 @@ export default function AdminGallery() {
           )}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => deleteMedia.mutate(pendingDelete.id)}
+        busy={deleteMedia.isPending}
+        destructive
+        title="Delete media?"
+        confirmLabel="Delete permanently"
+        message="This removes the file from Cloudinary as well as the gallery. It cannot be undone."
+      />
     </div>
   )
 }

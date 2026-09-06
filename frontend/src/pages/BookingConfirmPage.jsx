@@ -1,63 +1,113 @@
 // src/pages/BookingConfirmPage.jsx
-import { useParams, Link } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
-import { CheckCircle, Calendar, Clock, Camera, ArrowRight } from 'lucide-react'
-import { format } from 'date-fns'
+import { ArrowRight, CheckCircle } from 'lucide-react'
 import { bookingAPI } from '../lib/api'
+import { formatBookingDate, naira } from '../lib/format'
+import PageMeta from '../components/ui/PageMeta'
+import { PageLoader } from '../components/ui/Spinner'
+import EmptyState from '../components/ui/EmptyState'
 
 export default function BookingConfirmPage() {
   const { ref } = useParams()
-  const { data, isLoading } = useQuery({
+
+  const { data, isPending, isError } = useQuery({
     queryKey: ['booking-ref', ref],
-    queryFn: () => bookingAPI.getByRef(ref).then(r => r.data),
+    queryFn: () => bookingAPI.getByRef(ref),
   })
+
   const booking = data?.booking
 
-  if (isLoading) return <div style={{ paddingTop: 200, display: 'flex', justifyContent: 'center' }}><div className="spinner" /></div>
+  if (isPending) return <PageLoader label="Loading your booking…" />
+
+  if (isError || !booking) {
+    return (
+      <div className="container-page py-40">
+        <EmptyState
+          title="Booking not found"
+          description={`We couldn't find a booking with the reference "${ref}". Please check the code in your confirmation email.`}
+          action={
+            <Link to="/book" className="btn btn-gold btn-sm">
+              Make a booking
+            </Link>
+          }
+        />
+      </div>
+    )
+  }
+
+  const rows = [
+    ['Service', booking.service?.name],
+    ['Date', formatBookingDate(booking.scheduledDate)],
+    ['Time', `${booking.startTime} – ${booking.endTime}`],
+    ['Client', `${booking.guestFirstName} ${booking.guestLastName}`],
+    ['Amount Due', `${naira(booking.totalPrice)} (Pay at studio)`],
+  ]
 
   return (
-    <div style={{ paddingTop: 100, minHeight: '100vh', display: 'flex', alignItems: 'center' }}>
-      <div className="container" style={{ maxWidth: 600, paddingTop: 60, paddingBottom: 80 }}>
-        <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.5 }}
-          style={{ textAlign: 'center', marginBottom: 40 }}>
-          <div style={{ width: 72, height: 72, borderRadius: '50%', background: 'var(--gold-muted)', border: '1px solid var(--gold)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 20px' }}>
-            <CheckCircle size={32} color="var(--gold)" />
+    <div className="flex min-h-screen items-center pt-25">
+      <PageMeta title={`Booking ${booking.bookingRef}`} />
+
+      <div className="container-page max-w-xl pb-20 pt-15">
+        <motion.div
+          initial={{ opacity: 0, scale: 0.95 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: 0.5 }}
+          className="mb-10 text-center"
+        >
+          <div className="mx-auto mb-5 flex size-18 items-center justify-center rounded-full border border-gold bg-gold/15">
+            <CheckCircle size={32} className="text-gold" aria-hidden="true" />
           </div>
-          <h1 className="display" style={{ fontSize: 48, marginBottom: 10 }}>
-            Booking <em style={{ color: 'var(--gold)' }}>Confirmed!</em>
+          <h1 className="display mb-2.5 text-5xl">
+            Booking <em className="not-italic text-gold italic">Confirmed!</em>
           </h1>
-          <p style={{ fontSize: 15, color: 'var(--grey-light)' }}>We've sent confirmation details to your email.</p>
+          <p className="text-[15px] text-subtle">
+            We&apos;ve sent the confirmation details to your email.
+          </p>
         </motion.div>
 
-        {booking && (
-          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}
-            style={{ background: 'var(--black-2)', border: '1px solid var(--black-5)', borderRadius: 8, overflow: 'hidden' }}>
-            <div style={{ padding: '20px 24px', background: 'var(--gold-subtle)', borderBottom: '1px solid var(--black-5)', textAlign: 'center' }}>
-              <p style={{ fontSize: 11, letterSpacing: '0.15em', textTransform: 'uppercase', color: 'var(--gold)', marginBottom: 8 }}>Booking Reference</p>
-              <p style={{ fontFamily: 'var(--font-display)', fontSize: 40, letterSpacing: '0.1em', color: 'var(--gold)' }}>{booking.bookingRef}</p>
-            </div>
-            <div style={{ padding: '24px' }}>
-              {[
-                ['Service', booking.service?.name],
-                ['Date', format(new Date(booking.scheduledDate), 'EEEE, MMMM d, yyyy')],
-                ['Time', `${booking.startTime} – ${booking.endTime}`],
-                ['Client', `${booking.guestFirstName} ${booking.guestLastName}`],
-                ['Amount Due', `₦${Number(booking.totalPrice).toLocaleString()} (Pay at studio)`],
-              ].map(([label, value]) => (
-                <div key={label} style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid var(--black-5)' }}>
-                  <span style={{ fontSize: 13, color: 'var(--grey-light)' }}>{label}</span>
-                  <span style={{ fontSize: 13, fontWeight: 500, color: label === 'Amount Due' ? 'var(--gold)' : 'var(--white)' }}>{value}</span>
-                </div>
-              ))}
-            </div>
-          </motion.div>
-        )}
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.2 }}
+          className="panel overflow-hidden"
+        >
+          <div className="border-b border-line bg-gold/6 px-6 py-5 text-center">
+            <p className="mb-2 text-[11px] uppercase tracking-[0.15em] text-gold">
+              Booking Reference
+            </p>
+            <p className="font-display text-4xl tracking-[0.1em] text-gold">{booking.bookingRef}</p>
+          </div>
 
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.4 }}
-          style={{ marginTop: 32, display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
-          <Link to="/" className="btn btn-gold">Back to Home <ArrowRight size={14} /></Link>
-          <Link to="/book" className="btn btn-outline">Book Another Shoot</Link>
+          <dl className="p-6">
+            {rows.map(([label, value]) => (
+              <div key={label} className="flex justify-between gap-4 border-b border-line py-2.5 last:border-0">
+                <dt className="text-[13px] text-subtle">{label}</dt>
+                <dd
+                  className={`text-right text-[13px] font-medium ${
+                    label === 'Amount Due' ? 'text-gold' : 'text-cream'
+                  }`}
+                >
+                  {value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </motion.div>
+
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ delay: 0.4 }}
+          className="mt-8 flex flex-wrap justify-center gap-3"
+        >
+          <Link to="/" className="btn btn-gold">
+            Back to Home <ArrowRight size={14} />
+          </Link>
+          <Link to="/book" className="btn btn-outline">
+            Book Another Shoot
+          </Link>
         </motion.div>
       </div>
     </div>

@@ -1,311 +1,530 @@
 // src/pages/BookingPage.jsx
-import { useState } from 'react'
-import { useQuery, useMutation } from '@tanstack/react-query'
+import { useEffect, useMemo, useState } from 'react'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { motion, AnimatePresence } from 'framer-motion'
+import { motion } from 'framer-motion'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { format, addDays, isBefore, startOfDay } from 'date-fns'
+import { addDays, format, isBefore, startOfDay } from 'date-fns'
 import toast from 'react-hot-toast'
-import { Calendar, Clock, User, CheckCircle, ChevronLeft, ChevronRight, Loader } from 'lucide-react'
-import { bookingAPI, serviceAPI } from '../lib/api'
+import { CheckCircle, ChevronLeft, ChevronRight } from 'lucide-react'
+import { apiErrorMessage, bookingAPI, serviceAPI } from '../lib/api'
+import { naira } from '../lib/format'
 import { useAuthStore } from '../store/authStore'
+import PageMeta from '../components/ui/PageMeta'
+import Spinner from '../components/ui/Spinner'
 
 const schema = z.object({
-  firstName: z.string().min(1, 'Required'),
-  lastName: z.string().min(1, 'Required'),
-  email: z.string().email('Invalid email'),
-  phone: z.string().min(7, 'Required'),
-  notes: z.string().optional(),
+  firstName: z.string().trim().min(1, 'First name is required'),
+  lastName: z.string().trim().min(1, 'Last name is required'),
+  email: z.string().trim().email('Enter a valid email address'),
+  phone: z.string().trim().min(7, 'Enter a valid phone number'),
+  notes: z.string().max(2000).optional(),
 })
 
 const STEPS = ['Service', 'Date & Time', 'Your Details', 'Confirm']
+
+// Each step is keyed, so changing step remounts the panel and replays this
+// entrance. Deliberately no `exit` + AnimatePresence: coordinating an exit
+// before the next panel mounts left the incoming step stuck at opacity 0.
+const STEP_MOTION = {
+  initial: { opacity: 0, x: 20 },
+  animate: { opacity: 1, x: 0 },
+}
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 export default function BookingPage() {
   const [step, setStep] = useState(0)
   const [selectedService, setSelectedService] = useState(null)
   const [selectedDate, setSelectedDate] = useState(null)
   const [selectedSlot, setSelectedSlot] = useState(null)
-  const [calendarMonth, setCalendarMonth] = useState(new Date())
-  const { user } = useAuthStore()
-  const navigate = useNavigate()
+  const [calendarMonth, setCalendarMonth] = useState(() => startOfDay(new Date()))
 
-  const { register, handleSubmit, formState: { errors } } = useForm({
+  const user = useAuthStore((s) => s.user)
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = useForm({
     resolver: zodResolver(schema),
     defaultValues: {
-      firstName: user?.firstName || '',
-      lastName: user?.lastName || '',
-      email: user?.email || '',
-      phone: user?.phone || '',
-    }
+      firstName: user?.firstName ?? '',
+      lastName: user?.lastName ?? '',
+      email: user?.email ?? '',
+      phone: user?.phone ?? '',
+      notes: '',
+    },
   })
 
   const { data: servicesData } = useQuery({
     queryKey: ['services'],
-    queryFn: () => serviceAPI.getAll().then(r => r.data),
+    queryFn: serviceAPI.getAll,
+  })
+  const services = useMemo(() => servicesData?.services ?? [], [servicesData])
+
+  // "Book Now" links from the services page carry ?service=<id>; that parameter
+  // used to be ignored, dropping the visitor back on step 1 with nothing chosen.
+  const preselectedId = searchParams.get('service')
+  const [resolvingPreselect, setResolvingPreselect] = useState(Boolean(preselectedId))
+
+  useEffect(() => {
+    if (!resolvingPreselect || services.length === 0) return
+    const match = services.find((service) => service.id === preselectedId)
+    if (match) {
+      setSelectedService(match)
+      setStep(1)
+    }
+    setResolvingPreselect(false)
+  }, [resolvingPreselect, preselectedId, services])
+
+  const dateKey = selectedDate ? format(selectedDate, 'yyyy-MM-dd') : null
+
+  const { data: slotsData, isFetching: slotsLoading } = useQuery({
+    queryKey: ['slots', dateKey],
+    queryFn: () => bookingAPI.getSlots(dateKey),
+    enabled: Boolean(dateKey),
   })
 
-  const { data: slotsData, isLoading: slotsLoading } = useQuery({
-    queryKey: ['slots', selectedDate],
-    queryFn: () => bookingAPI.getSlots(format(selectedDate, 'yyyy-MM-dd')).then(r => r.data),
-    enabled: !!selectedDate,
-  })
+  const slots = slotsData?.slots ?? []
+  const unavailableReason = slotsData?.reason
 
   const mutation = useMutation({
-    mutationFn: (data) => bookingAPI.create(data).then(r => r.data),
-    onSuccess: (data) => {
-      navigate(`/booking/confirmed/${data.booking.bookingRef}`)
-    },
-    onError: (err) => {
-      toast.error(err.response?.data?.error || 'Booking failed. Please try again.')
+    mutationFn: bookingAPI.create,
+    onSuccess: (data) => navigate(`/booking/confirmed/${data.booking.bookingRef}`),
+    onError: (error) => {
+      toast.error(apiErrorMessage(error, 'Booking failed. Please try again.'))
+      // A 409 means someone else took the slot while this form was open.
+      if (error?.response?.status === 409) {
+        setSelectedSlot(null)
+        setStep(1)
+      }
     },
   })
 
-  const services = servicesData?.services || []
-  const slots = slotsData?.slots || []
-
-  // Calendar helpers
   const today = startOfDay(new Date())
-  const daysInMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 0).getDate()
-  const firstDay = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), 1).getDay()
+  const monthStart = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), 1)
+  const daysInMonth = new Date(
+    calendarMonth.getFullYear(),
+    calendarMonth.getMonth() + 1,
+    0,
+  ).getDate()
+  const leadingBlanks = monthStart.getDay()
+  const canGoBackAMonth = monthStart > new Date(today.getFullYear(), today.getMonth(), 1)
 
-  const onSubmit = (formData) => {
+  const totalPrice = selectedSlot?.priceOverride ?? selectedService?.basePrice
+
+  const submitBooking = (values) =>
     mutation.mutate({
       serviceId: selectedService.id,
-      scheduledDate: format(selectedDate, 'yyyy-MM-dd'),
+      scheduledDate: dateKey,
       startTime: selectedSlot.startTime,
-      ...formData,
+      ...values,
     })
-  }
-
-  const totalPrice = selectedSlot?.priceOverride || selectedService?.basePrice
 
   return (
-    <div style={{ paddingTop: 100, minHeight: '100vh' }}>
-      <div className="container" style={{ maxWidth: 860, paddingBottom: 80 }}>
+    <div className="min-h-screen pt-25">
+      <PageMeta
+        title="Book a Shoot"
+        description="Reserve a one-hour session at Prince White Photography Studio in Lagos. Choose your service, pick a date and time, and confirm online."
+      />
 
-        {/* Header */}
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} style={{ marginBottom: 48, paddingTop: 40 }}>
-          <span className="badge badge-gold" style={{ marginBottom: 16 }}>Reserve Your Session</span>
-          <h1 className="display" style={{ fontSize: 'clamp(36px, 5vw, 60px)' }}>
-            Book a <em style={{ color: 'var(--gold)' }}>Shoot</em>
+      <div className="container-page max-w-4xl pb-20">
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="mb-12 pt-10"
+        >
+          <span className="badge badge-gold mb-4">Reserve Your Session</span>
+          <h1 className="display text-[clamp(2.25rem,5vw,3.75rem)]">
+            Book a <em className="not-italic text-gold italic">Shoot</em>
           </h1>
         </motion.div>
 
         {/* Stepper */}
-        <div style={{ display: 'flex', gap: 0, marginBottom: 48 }}>
-          {STEPS.map((s, i) => (
-            <div key={s} style={{ flex: 1, display: 'flex', alignItems: 'center' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', flex: 1 }}>
-                <div style={{
-                  width: 32, height: 32, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  background: i < step ? 'var(--gold)' : i === step ? 'var(--gold)' : 'var(--black-4)',
-                  border: i <= step ? 'none' : '1px solid var(--grey)',
-                  fontSize: 13, fontWeight: 500, color: i <= step ? 'black' : 'var(--grey-light)',
-                  transition: 'all 0.3s',
-                }}>
-                  {i < step ? <CheckCircle size={16} /> : i + 1}
-                </div>
-                <p style={{ fontSize: 11, color: i <= step ? 'var(--white)' : 'var(--grey-mid)', marginTop: 6, textAlign: 'center' }}>{s}</p>
+        <ol className="mb-12 flex">
+          {STEPS.map((label, index) => (
+            <li key={label} className="flex flex-1 items-center">
+              <div className="flex flex-1 flex-col items-center">
+                <span
+                  aria-current={index === step ? 'step' : undefined}
+                  className={`flex size-8 items-center justify-center rounded-full text-[13px] font-medium transition-colors ${
+                    index <= step
+                      ? 'bg-gold text-ink'
+                      : 'border border-line-strong bg-surface-3 text-subtle'
+                  }`}
+                >
+                  {index < step ? <CheckCircle size={16} /> : index + 1}
+                </span>
+                <p
+                  className={`mt-1.5 text-center text-[11px] ${
+                    index <= step ? 'text-cream' : 'text-muted'
+                  }`}
+                >
+                  {label}
+                </p>
               </div>
-              {i < STEPS.length - 1 && (
-                <div style={{ flex: 1, height: 1, background: i < step ? 'var(--gold)' : 'var(--black-5)', maxWidth: 60, transition: 'background 0.3s' }} />
+              {index < STEPS.length - 1 && (
+                <span
+                  className={`h-px max-w-15 flex-1 transition-colors ${
+                    index < step ? 'bg-gold' : 'bg-line'
+                  }`}
+                />
               )}
-            </div>
+            </li>
           ))}
-        </div>
+        </ol>
 
-        <AnimatePresence mode="wait">
-          {/* STEP 0: SERVICE */}
-          {step === 0 && (
-            <motion.div key="step0" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
-              <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 28, marginBottom: 8 }}>Choose a Service</h2>
-              <p style={{ fontSize: 14, color: 'var(--grey-light)', marginBottom: 28 }}>Select the type of shoot you'd like to book.</p>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 12 }}>
-                {services.map(s => (
-                  <button key={s.id} onClick={() => setSelectedService(s)} style={{
-                    padding: '20px', textAlign: 'left', borderRadius: 4,
-                    background: selectedService?.id === s.id ? 'var(--gold-muted)' : 'var(--black-2)',
-                    border: `1px solid ${selectedService?.id === s.id ? 'var(--gold)' : 'var(--black-5)'}`,
-                    cursor: 'pointer', transition: 'all 0.2s',
-                  }}>
-                    <p style={{ fontFamily: 'var(--font-display)', fontSize: 18, marginBottom: 4 }}>{s.name}</p>
-                    <p style={{ fontSize: 12, color: 'var(--grey-light)', marginBottom: 10, lineHeight: 1.5 }}>{s.description}</p>
-                    <p style={{ fontSize: 14, color: 'var(--gold)', fontWeight: 500 }}>From ₦{Number(s.basePrice).toLocaleString()}</p>
-                  </button>
-                ))}
-              </div>
-              <div style={{ marginTop: 32, display: 'flex', justifyContent: 'flex-end' }}>
-                <button onClick={() => setStep(1)} disabled={!selectedService} className="btn btn-gold" style={{ opacity: selectedService ? 1 : 0.4 }}>
-                  Next: Date & Time
-                </button>
-              </div>
-            </motion.div>
-          )}
+        {resolvingPreselect ? (
+          <div className="flex justify-center py-20">
+            <Spinner />
+          </div>
+        ) : (
+          <>
+            {/* ── STEP 0: SERVICE ── */}
+            {step === 0 && (
+              <motion.section key="step-0" {...STEP_MOTION}>
+                <h2 className="mb-2 font-display text-[28px]">Choose a Service</h2>
+                <p className="mb-7 text-sm text-subtle">
+                  Select the type of shoot you&apos;d like to book.
+                </p>
 
-          {/* STEP 1: DATE & TIME */}
-          {step === 1 && (
-            <motion.div key="step1" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
-              <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 28, marginBottom: 8 }}>Pick a Date & Time</h2>
-              <p style={{ fontSize: 14, color: 'var(--grey-light)', marginBottom: 28 }}>Select an available date and 1-hour slot.</p>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 32 }}>
-                {/* Calendar */}
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-                    <button onClick={() => setCalendarMonth(m => new Date(m.getFullYear(), m.getMonth() - 1))} style={{ color: 'var(--grey-light)' }}>
-                      <ChevronLeft size={20} />
-                    </button>
-                    <p style={{ fontFamily: 'var(--font-display)', fontSize: 18 }}>
-                      {format(calendarMonth, 'MMMM yyyy')}
-                    </p>
-                    <button onClick={() => setCalendarMonth(m => new Date(m.getFullYear(), m.getMonth() + 1))} style={{ color: 'var(--grey-light)' }}>
-                      <ChevronRight size={20} />
-                    </button>
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4 }}>
-                    {['S','M','T','W','T','F','S'].map((d, i) => (
-                      <div key={i} style={{ textAlign: 'center', fontSize: 11, color: 'var(--grey-mid)', padding: '4px 0' }}>{d}</div>
-                    ))}
-                    {Array(firstDay).fill(null).map((_, i) => <div key={`empty-${i}`} />)}
-                    {Array(daysInMonth).fill(null).map((_, i) => {
-                      const date = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), i + 1)
-                      const isPast = isBefore(date, addDays(today, 1))
-                      const isSelected = selectedDate && format(date, 'yyyy-MM-dd') === format(selectedDate, 'yyyy-MM-dd')
-                      return (
-                        <button key={i}
-                          disabled={isPast}
-                          onClick={() => { setSelectedDate(date); setSelectedSlot(null) }}
-                          style={{
-                            aspectRatio: '1', borderRadius: 4, fontSize: 13, fontWeight: 400,
-                            background: isSelected ? 'var(--gold)' : 'transparent',
-                            color: isPast ? 'var(--black-5)' : isSelected ? 'black' : 'var(--white)',
-                            cursor: isPast ? 'default' : 'pointer',
-                            border: 'none', transition: 'all 0.15s',
-                          }}>
-                          {i + 1}
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-
-                {/* Time slots */}
-                <div>
-                  <p style={{ fontSize: 13, color: 'var(--grey-light)', marginBottom: 16 }}>
-                    {selectedDate ? `Available slots — ${format(selectedDate, 'EEE, MMM d')}` : 'Select a date first'}
-                  </p>
-                  {slotsLoading && <div className="spinner" />}
-                  {!slotsLoading && slots.length === 0 && selectedDate && (
-                    <p style={{ fontSize: 13, color: 'var(--grey-light)' }}>No available slots on this date.</p>
-                  )}
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                    {slots.map(slot => (
-                      <button key={slot.startTime}
-                        disabled={!slot.available}
-                        onClick={() => setSelectedSlot(slot)}
-                        style={{
-                          padding: '12px', borderRadius: 4, fontSize: 13, textAlign: 'center',
-                          background: selectedSlot?.startTime === slot.startTime ? 'var(--gold-muted)' : 'var(--black-2)',
-                          border: `1px solid ${selectedSlot?.startTime === slot.startTime ? 'var(--gold)' : slot.available ? 'var(--black-5)' : 'var(--black-4)'}`,
-                          color: !slot.available ? 'var(--grey)' : 'var(--white)',
-                          cursor: slot.available ? 'pointer' : 'default',
-                          transition: 'all 0.15s',
-                          textDecoration: !slot.available ? 'line-through' : 'none',
-                        }}>
-                        <p>{slot.label}</p>
-                        {slot.priceOverride && (
-                          <p style={{ fontSize: 11, color: 'var(--gold)', marginTop: 2 }}>₦{Number(slot.priceOverride).toLocaleString()}</p>
-                        )}
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-3">
+                  {services.map((service) => {
+                    const isSelected = selectedService?.id === service.id
+                    return (
+                      <button
+                        key={service.id}
+                        type="button"
+                        onClick={() => setSelectedService(service)}
+                        aria-pressed={isSelected}
+                        className={`rounded-sm border p-5 text-left transition-colors ${
+                          isSelected
+                            ? 'border-gold bg-gold/15'
+                            : 'border-line bg-surface hover:border-line-strong'
+                        }`}
+                      >
+                        <p className="mb-1 font-display text-lg">{service.name}</p>
+                        <p className="mb-2.5 text-xs leading-relaxed text-subtle">
+                          {service.description}
+                        </p>
+                        <p className="text-sm font-medium text-gold">
+                          From {naira(service.basePrice)}
+                        </p>
                       </button>
-                    ))}
+                    )
+                  })}
+                </div>
+
+                <div className="mt-8 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setStep(1)}
+                    disabled={!selectedService}
+                    className="btn btn-gold"
+                  >
+                    Next: Date &amp; Time
+                  </button>
+                </div>
+              </motion.section>
+            )}
+
+            {/* ── STEP 1: DATE & TIME ── */}
+            {step === 1 && (
+              <motion.section key="step-1" {...STEP_MOTION}>
+                <h2 className="mb-2 font-display text-[28px]">Pick a Date &amp; Time</h2>
+                <p className="mb-7 text-sm text-subtle">
+                  Select an available date and one-hour slot. Bookings open from tomorrow.
+                </p>
+
+                <div className="grid gap-8 md:grid-cols-2">
+                  {/* Calendar */}
+                  <div>
+                    <div className="mb-4 flex items-center justify-between">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCalendarMonth((m) => new Date(m.getFullYear(), m.getMonth() - 1, 1))
+                        }
+                        disabled={!canGoBackAMonth}
+                        aria-label="Previous month"
+                        className="text-subtle hover:text-cream disabled:opacity-30"
+                      >
+                        <ChevronLeft size={20} />
+                      </button>
+                      <p className="font-display text-lg">{format(calendarMonth, 'MMMM yyyy')}</p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCalendarMonth((m) => new Date(m.getFullYear(), m.getMonth() + 1, 1))
+                        }
+                        aria-label="Next month"
+                        className="text-subtle hover:text-cream"
+                      >
+                        <ChevronRight size={20} />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-7 gap-1">
+                      {WEEKDAYS.map((day) => (
+                        <div key={day} className="py-1 text-center text-[11px] text-muted">
+                          {day.charAt(0)}
+                        </div>
+                      ))}
+
+                      {Array.from({ length: leadingBlanks }, (_, i) => (
+                        <div key={`blank-${i}`} />
+                      ))}
+
+                      {Array.from({ length: daysInMonth }, (_, i) => {
+                        const date = new Date(
+                          calendarMonth.getFullYear(),
+                          calendarMonth.getMonth(),
+                          i + 1,
+                        )
+                        const isPast = isBefore(date, addDays(today, 1))
+                        const isSelected = dateKey === format(date, 'yyyy-MM-dd')
+
+                        return (
+                          <button
+                            key={date.toISOString()}
+                            type="button"
+                            disabled={isPast}
+                            aria-label={format(date, 'EEEE, d MMMM yyyy')}
+                            aria-pressed={isSelected}
+                            onClick={() => {
+                              setSelectedDate(date)
+                              setSelectedSlot(null)
+                            }}
+                            className={`aspect-square rounded-sm text-[13px] transition-colors ${
+                              isSelected
+                                ? 'bg-gold font-medium text-ink'
+                                : isPast
+                                  ? 'cursor-default text-line'
+                                  : 'text-cream hover:bg-surface-3'
+                            }`}
+                          >
+                            {i + 1}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Slots */}
+                  <div>
+                    <p className="mb-4 text-[13px] text-subtle">
+                      {selectedDate
+                        ? `Available slots — ${format(selectedDate, 'EEE, MMM d')}`
+                        : 'Select a date first'}
+                    </p>
+
+                    {slotsLoading && <Spinner />}
+
+                    {!slotsLoading && selectedDate && slots.length === 0 && (
+                      <p className="text-[13px] text-subtle">
+                        {unavailableReason
+                          ? `Unavailable — ${unavailableReason.toLowerCase()}.`
+                          : 'No available slots on this date.'}
+                      </p>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-2">
+                      {!slotsLoading &&
+                        slots.map((slot) => {
+                          const isSelected = selectedSlot?.startTime === slot.startTime
+                          return (
+                            <button
+                              key={slot.startTime}
+                              type="button"
+                              disabled={!slot.available}
+                              aria-pressed={isSelected}
+                              onClick={() => setSelectedSlot(slot)}
+                              className={`rounded-sm border p-3 text-center text-[13px] transition-colors ${
+                                isSelected
+                                  ? 'border-gold bg-gold/15 text-cream'
+                                  : slot.available
+                                    ? 'border-line bg-surface text-cream hover:border-line-strong'
+                                    : 'cursor-default border-surface-3 bg-surface-2 text-line-strong line-through'
+                              }`}
+                            >
+                              <span className="block">{slot.label}</span>
+                              {slot.priceOverride && (
+                                <span className="mt-0.5 block text-[11px] text-gold">
+                                  {naira(slot.priceOverride)}
+                                </span>
+                              )}
+                            </button>
+                          )
+                        })}
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div style={{ marginTop: 32, display: 'flex', justifyContent: 'space-between' }}>
-                <button onClick={() => setStep(0)} className="btn btn-ghost" style={{ padding: '12px 24px' }}>Back</button>
-                <button onClick={() => setStep(2)} disabled={!selectedDate || !selectedSlot} className="btn btn-gold" style={{ opacity: selectedDate && selectedSlot ? 1 : 0.4 }}>
-                  Next: Your Details
-                </button>
-              </div>
-            </motion.div>
-          )}
-
-          {/* STEP 2: DETAILS */}
-          {step === 2 && (
-            <motion.div key="step2" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
-              <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 28, marginBottom: 8 }}>Your Details</h2>
-              <p style={{ fontSize: 14, color: 'var(--grey-light)', marginBottom: 28 }}>We'll use this to confirm your booking.</p>
-              <form style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
-                {[
-                  { field: 'firstName', label: 'First Name', col: '1' },
-                  { field: 'lastName', label: 'Last Name', col: '1' },
-                  { field: 'email', label: 'Email Address', col: 'full' },
-                  { field: 'phone', label: 'Phone Number', col: 'full' },
-                ].map(({ field, label, col }) => (
-                  <div key={field} style={{ gridColumn: col === 'full' ? 'span 2' : 'span 1' }}>
-                    <label className="input-label">{label}</label>
-                    <input {...register(field)} className="input-field" placeholder={label} />
-                    {errors[field] && <p className="input-error">{errors[field].message}</p>}
-                  </div>
-                ))}
-                <div style={{ gridColumn: 'span 2' }}>
-                  <label className="input-label">Special Requests / Notes <span style={{ color: 'var(--grey-mid)' }}>(optional)</span></label>
-                  <textarea {...register('notes')} className="input-field" rows={3} placeholder="Any special requirements, outfit notes, prop requests..." style={{ resize: 'vertical' }} />
+                <div className="mt-8 flex justify-between">
+                  <button type="button" onClick={() => setStep(0)} className="btn btn-ghost btn-sm">
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStep(2)}
+                    disabled={!selectedDate || !selectedSlot}
+                    className="btn btn-gold"
+                  >
+                    Next: Your Details
+                  </button>
                 </div>
-              </form>
-              <div style={{ marginTop: 32, display: 'flex', justifyContent: 'space-between' }}>
-                <button onClick={() => setStep(1)} className="btn btn-ghost" style={{ padding: '12px 24px' }}>Back</button>
-                <button onClick={handleSubmit(() => setStep(3))} className="btn btn-gold">Review Booking</button>
-              </div>
-            </motion.div>
-          )}
+              </motion.section>
+            )}
 
-          {/* STEP 3: CONFIRM */}
-          {step === 3 && (
-            <motion.div key="step3" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
-              <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 28, marginBottom: 8 }}>Confirm Your Booking</h2>
-              <p style={{ fontSize: 14, color: 'var(--grey-light)', marginBottom: 28 }}>Review and confirm. Payment is made at the studio.</p>
+            {/* ── STEP 2: DETAILS ── */}
+            {step === 2 && (
+              <motion.section key="step-2" {...STEP_MOTION}>
+                <h2 className="mb-2 font-display text-[28px]">Your Details</h2>
+                <p className="mb-7 text-sm text-subtle">
+                  We&apos;ll use this to confirm your booking.
+                </p>
 
-              <div style={{ background: 'var(--black-2)', border: '1px solid var(--black-5)', borderRadius: 8, overflow: 'hidden', marginBottom: 24 }}>
-                <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--black-5)', background: 'var(--gold-subtle)' }}>
-                  <p style={{ fontSize: 11, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--gold)', marginBottom: 4 }}>Booking Summary</p>
-                </div>
-                <div style={{ padding: '20px 24px' }}>
+                <form className="grid gap-5 sm:grid-cols-2" noValidate>
                   {[
-                    ['Service', selectedService?.name],
-                    ['Date', selectedDate && format(selectedDate, 'EEEE, MMMM d, yyyy')],
-                    ['Time', selectedSlot?.label],
-                    ['Duration', '1 Hour'],
-                    ['Amount Due', `₦${Number(totalPrice).toLocaleString()} (Pay at studio)`],
-                  ].map(([label, value]) => (
-                    <div key={label} style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid var(--black-5)' }}>
-                      <span style={{ fontSize: 13, color: 'var(--grey-light)' }}>{label}</span>
-                      <span style={{ fontSize: 13, fontWeight: 500, color: label === 'Amount Due' ? 'var(--gold)' : 'var(--white)' }}>{value}</span>
+                    {
+                      name: 'firstName',
+                      label: 'First Name',
+                      autoComplete: 'given-name',
+                      full: false,
+                    },
+                    {
+                      name: 'lastName',
+                      label: 'Last Name',
+                      autoComplete: 'family-name',
+                      full: false,
+                    },
+                    {
+                      name: 'email',
+                      label: 'Email Address',
+                      autoComplete: 'email',
+                      full: true,
+                      type: 'email',
+                    },
+                    {
+                      name: 'phone',
+                      label: 'Phone Number',
+                      autoComplete: 'tel',
+                      full: true,
+                      type: 'tel',
+                    },
+                  ].map(({ name, label, autoComplete, full, type }) => (
+                    <div key={name} className={full ? 'sm:col-span-2' : undefined}>
+                      <label className="input-label" htmlFor={name}>
+                        {label}
+                      </label>
+                      <input
+                        id={name}
+                        type={type ?? 'text'}
+                        autoComplete={autoComplete}
+                        {...register(name)}
+                        className="input-field"
+                        placeholder={label}
+                        aria-invalid={Boolean(errors[name])}
+                      />
+                      {errors[name] && <p className="input-error">{errors[name].message}</p>}
                     </div>
                   ))}
+
+                  <div className="sm:col-span-2">
+                    <label className="input-label" htmlFor="notes">
+                      Special Requests / Notes <span className="text-muted">(optional)</span>
+                    </label>
+                    <textarea
+                      id="notes"
+                      rows={3}
+                      {...register('notes')}
+                      className="input-field resize-y"
+                      placeholder="Any special requirements, outfit notes, prop requests…"
+                    />
+                    {errors.notes && <p className="input-error">{errors.notes.message}</p>}
+                  </div>
+                </form>
+
+                <div className="mt-8 flex justify-between">
+                  <button type="button" onClick={() => setStep(1)} className="btn btn-ghost btn-sm">
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSubmit(() => setStep(3))}
+                    className="btn btn-gold"
+                  >
+                    Review Booking
+                  </button>
                 </div>
-              </div>
+              </motion.section>
+            )}
 
-              <p style={{ fontSize: 12, color: 'var(--grey-mid)', marginBottom: 24 }}>
-                By confirming, you agree that payment is made in full at the studio. To reschedule, contact us directly.
-              </p>
+            {/* ── STEP 3: CONFIRM ── */}
+            {step === 3 && (
+              <motion.section key="step-3" {...STEP_MOTION}>
+                <h2 className="mb-2 font-display text-[28px]">Confirm Your Booking</h2>
+                <p className="mb-7 text-sm text-subtle">
+                  Review and confirm. Payment is made at the studio.
+                </p>
 
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <button onClick={() => setStep(2)} className="btn btn-ghost" style={{ padding: '12px 24px' }}>Back</button>
-                <button
-                  onClick={handleSubmit(onSubmit)}
-                  className="btn btn-gold"
-                  disabled={mutation.isPending}
-                  style={{ minWidth: 180, justifyContent: 'center' }}>
-                  {mutation.isPending ? <Loader size={16} style={{ animation: 'spin 1s linear infinite' }} /> : 'Confirm Booking'}
-                </button>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+                <div className="panel mb-6 overflow-hidden">
+                  <div className="border-b border-line bg-gold/6 px-6 py-5">
+                    <p className="text-[11px] uppercase tracking-[0.1em] text-gold">
+                      Booking Summary
+                    </p>
+                  </div>
+                  <dl className="px-6 py-5">
+                    {[
+                      ['Service', selectedService?.name],
+                      ['Date', selectedDate && format(selectedDate, 'EEEE, MMMM d, yyyy')],
+                      ['Time', selectedSlot?.label],
+                      ['Duration', '1 Hour'],
+                      ['Amount Due', `${naira(totalPrice)} (Pay at studio)`],
+                    ].map(([label, value]) => (
+                      <div
+                        key={label}
+                        className="flex justify-between gap-4 border-b border-line py-2.5 last:border-0"
+                      >
+                        <dt className="text-[13px] text-subtle">{label}</dt>
+                        <dd
+                          className={`text-right text-[13px] font-medium ${
+                            label === 'Amount Due' ? 'text-gold' : 'text-cream'
+                          }`}
+                        >
+                          {value}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+
+                <p className="mb-6 text-xs text-muted">
+                  By confirming, you agree that payment is made in full at the studio. To
+                  reschedule, contact us directly.
+                </p>
+
+                <div className="flex justify-between">
+                  <button type="button" onClick={() => setStep(2)} className="btn btn-ghost btn-sm">
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSubmit(submitBooking)}
+                    disabled={mutation.isPending}
+                    className="btn btn-gold min-w-45"
+                  >
+                    {mutation.isPending ? <Spinner /> : 'Confirm Booking'}
+                  </button>
+                </div>
+              </motion.section>
+            )}
+          </>
+        )}
       </div>
     </div>
   )

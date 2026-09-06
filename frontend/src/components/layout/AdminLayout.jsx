@@ -1,190 +1,183 @@
 // src/components/layout/AdminLayout.jsx
-import { useState, useEffect } from 'react'
-import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
-  LayoutDashboard, CalendarDays, Images, Wrench,
-  FileText, MessageSquare, Clock, Settings,
-  Camera, LogOut, ChevronLeft, ChevronRight, Menu, X,
+  CalendarDays, Camera, ChevronLeft, ChevronRight, Clock, FileText, Images,
+  LayoutDashboard, LogOut, Menu, MessageSquare, Settings, Wrench, X,
 } from 'lucide-react'
 import { useAuthStore } from '../../store/authStore'
 
-const navItems = [
-  { to: '/admin',              icon: LayoutDashboard, label: 'Dashboard',    end: true },
-  { to: '/admin/bookings',     icon: CalendarDays,    label: 'Bookings'     },
-  { to: '/admin/gallery',      icon: Images,          label: 'Gallery'      },
-  { to: '/admin/services',     icon: Wrench,          label: 'Services'     },
-  { to: '/admin/blog',         icon: FileText,        label: 'Blog'         },
-  { to: '/admin/inquiries',    icon: MessageSquare,   label: 'Inquiries'    },
-  { to: '/admin/availability', icon: Clock,           label: 'Availability' },
-  { to: '/admin/settings',     icon: Settings,        label: 'Settings'     },
+const NAV_ITEMS = [
+  { to: '/admin', icon: LayoutDashboard, label: 'Dashboard', end: true },
+  { to: '/admin/bookings', icon: CalendarDays, label: 'Bookings' },
+  { to: '/admin/gallery', icon: Images, label: 'Gallery' },
+  { to: '/admin/services', icon: Wrench, label: 'Services' },
+  { to: '/admin/blog', icon: FileText, label: 'Blog' },
+  { to: '/admin/inquiries', icon: MessageSquare, label: 'Inquiries' },
+  { to: '/admin/availability', icon: Clock, label: 'Availability' },
+  { to: '/admin/settings', icon: Settings, label: 'Settings' },
 ]
 
-export default function AdminLayout() {
-  const [collapsed, setCollapsed] = useState(false)
-  const [mobileOpen, setMobileOpen] = useState(false)
-  const { user, logout } = useAuthStore()
-  const navigate = useNavigate()
-  const location = useLocation()
+const COLLAPSE_KEY = 'pwps_admin_sidebar_collapsed'
 
-  // Close mobile drawer on route change
-  useEffect(() => { setMobileOpen(false) }, [location.pathname])
+function SidebarBody({ collapsed, mobile, onCollapseToggle, onClose, user, onLogout }) {
+  const showLabels = mobile || !collapsed
 
-  // Lock scroll when mobile drawer open
-  useEffect(() => {
-    document.body.style.overflow = mobileOpen ? 'hidden' : ''
-    return () => { document.body.style.overflow = '' }
-  }, [mobileOpen])
-
-  const handleLogout = () => { logout(); navigate('/') }
-
-  const SidebarContent = ({ mobile = false }) => (
+  return (
     <>
-      {/* Logo row */}
-      <div style={{
-        height: 64, display: 'flex', alignItems: 'center',
-        justifyContent: !mobile && collapsed ? 'center' : 'space-between',
-        padding: !mobile && collapsed ? 0 : '0 16px',
-        borderBottom: '1px solid var(--black-5)', flexShrink: 0,
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Camera size={18} color="var(--gold)" />
-          {(mobile || !collapsed) && (
-            <span style={{ fontFamily: 'var(--font-display)', fontSize: 15, whiteSpace: 'nowrap' }}>
-              PW Studio
-            </span>
-          )}
+      <div
+        className={`flex h-16 shrink-0 items-center border-b border-line ${
+          showLabels ? 'justify-between px-4' : 'justify-center'
+        }`}
+      >
+        <div className="flex items-center gap-2">
+          <Camera size={18} className="text-gold" aria-hidden="true" />
+          {showLabels && <span className="whitespace-nowrap font-display text-[15px]">PW Studio</span>}
         </div>
         {mobile ? (
-          <button onClick={() => setMobileOpen(false)} style={{ color: 'var(--grey-light)', lineHeight: 0 }}>
+          <button type="button" onClick={onClose} aria-label="Close menu" className="text-subtle">
             <X size={20} />
           </button>
         ) : (
-          <button onClick={() => setCollapsed(!collapsed)} style={{ color: 'var(--grey-light)', lineHeight: 0, flexShrink: 0 }}>
+          <button
+            type="button"
+            onClick={onCollapseToggle}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            className="shrink-0 text-subtle hover:text-cream"
+          >
             {collapsed ? <ChevronRight size={18} /> : <ChevronLeft size={18} />}
           </button>
         )}
       </div>
 
-      {/* Nav links */}
-      <nav style={{ flex: 1, padding: '8px 0', overflowY: 'auto' }}>
-        {navItems.map(({ to, icon: Icon, label, end }) => (
-          <NavLink key={to} to={to} end={end} style={({ isActive }) => ({
-            display: 'flex', alignItems: 'center',
-            gap: 12, padding: '12px 16px',
-            color: isActive ? 'var(--gold)' : 'var(--grey-light)',
-            background: isActive ? 'var(--gold-subtle)' : 'transparent',
-            borderLeft: isActive ? '2px solid var(--gold)' : '2px solid transparent',
-            fontSize: 13, whiteSpace: 'nowrap',
-            transition: 'all 0.15s',
-          })}>
-            <Icon size={17} style={{ flexShrink: 0 }} />
-            {(mobile || !collapsed) && label}
+      <nav className="flex-1 overflow-y-auto py-2">
+        {NAV_ITEMS.map(({ to, icon: Icon, label, end }) => (
+          <NavLink
+            key={to}
+            to={to}
+            end={end}
+            title={collapsed && !mobile ? label : undefined}
+            className={({ isActive }) =>
+              `flex items-center gap-3 whitespace-nowrap border-l-2 px-4 py-3 text-[13px] transition-colors ${
+                isActive
+                  ? 'border-gold bg-gold/6 text-gold'
+                  : 'border-transparent text-subtle hover:bg-surface-2 hover:text-cream'
+              } ${showLabels ? '' : 'justify-center'}`
+            }
+          >
+            <Icon size={17} className="shrink-0" aria-hidden="true" />
+            {showLabels && label}
           </NavLink>
         ))}
       </nav>
 
-      {/* User + logout */}
-      <div style={{ borderTop: '1px solid var(--black-5)', padding: '14px 16px', flexShrink: 0 }}>
-        {(mobile || !collapsed) && (
-          <div style={{ marginBottom: 10 }}>
-            <p style={{ fontSize: 13, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+      <div className="shrink-0 border-t border-line px-4 py-3.5">
+        {showLabels && (
+          <div className="mb-2.5">
+            <p className="truncate text-[13px] font-medium">
               {user?.firstName} {user?.lastName}
             </p>
-            <p style={{ fontSize: 11, color: 'var(--grey-mid)' }}>Administrator</p>
+            <p className="text-[11px] text-muted">Administrator</p>
           </div>
         )}
-        <button onClick={handleLogout} style={{
-          display: 'flex', alignItems: 'center', gap: 8,
-          color: 'var(--grey-light)', fontSize: 13, width: '100%',
-        }}>
-          <LogOut size={16} />
-          {(mobile || !collapsed) && 'Sign out'}
+        <button
+          type="button"
+          onClick={onLogout}
+          className={`flex w-full items-center gap-2 text-[13px] text-subtle hover:text-cream ${
+            showLabels ? '' : 'justify-center'
+          }`}
+        >
+          <LogOut size={16} aria-hidden="true" />
+          {showLabels && 'Sign out'}
         </button>
       </div>
     </>
   )
+}
+
+export default function AdminLayout() {
+  const [collapsed, setCollapsed] = useState(
+    () => localStorage.getItem(COLLAPSE_KEY) === 'true',
+  )
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const { user, logout } = useAuthStore()
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
+
+  useEffect(() => setMobileOpen(false), [pathname])
+
+  useEffect(() => {
+    document.body.style.overflow = mobileOpen ? 'hidden' : ''
+    return () => {
+      document.body.style.overflow = ''
+    }
+  }, [mobileOpen])
+
+  const toggleCollapse = () =>
+    setCollapsed((prev) => {
+      localStorage.setItem(COLLAPSE_KEY, String(!prev))
+      return !prev
+    })
+
+  const handleLogout = () => {
+    logout()
+    navigate('/')
+  }
+
+  const shared = { user, onLogout: handleLogout }
 
   return (
-    <div style={{ display: 'flex', minHeight: '100vh', background: 'var(--black)' }}>
-
-      {/* ── DESKTOP SIDEBAR ── */}
-      <aside className="admin-desktop-sidebar" style={{
-        width: collapsed ? 64 : 240,
-        background: 'var(--black-2)',
-        borderRight: '1px solid var(--black-5)',
-        display: 'flex', flexDirection: 'column',
-        transition: 'width 0.3s ease',
-        position: 'fixed', top: 0, left: 0, bottom: 0, zIndex: 100,
-        overflow: 'hidden',
-      }}>
-        <SidebarContent />
+    <div className="min-h-screen bg-ink">
+      {/* Desktop sidebar */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-[100] hidden flex-col overflow-hidden border-r border-line bg-surface transition-[width] duration-300 md:flex ${
+          collapsed ? 'w-16' : 'w-60'
+        }`}
+      >
+        <SidebarBody collapsed={collapsed} onCollapseToggle={toggleCollapse} {...shared} />
       </aside>
 
-      {/* ── MOBILE TOPBAR ── */}
-      <div className="admin-mobile-topbar" style={{
-        display: 'none',
-        position: 'fixed', top: 0, left: 0, right: 0, height: 56,
-        background: 'var(--black-2)', borderBottom: '1px solid var(--black-5)',
-        alignItems: 'center', justifyContent: 'space-between',
-        padding: '0 16px', zIndex: 200,
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Camera size={18} color="var(--gold)" />
-          <span style={{ fontFamily: 'var(--font-display)', fontSize: 16 }}>PW Studio</span>
+      {/* Mobile top bar */}
+      <div className="fixed inset-x-0 top-0 z-[200] flex h-14 items-center justify-between border-b border-line bg-surface px-4 md:hidden">
+        <div className="flex items-center gap-2">
+          <Camera size={18} className="text-gold" aria-hidden="true" />
+          <span className="font-display text-base">PW Studio</span>
         </div>
-        <button onClick={() => setMobileOpen(true)} style={{
-          color: 'var(--gold)', background: 'rgba(212,175,55,0.08)',
-          border: '1px solid rgba(212,175,55,0.25)', borderRadius: 6,
-          width: 36, height: 36, display: 'flex', alignItems: 'center', justifyContent: 'center',
-        }}>
+        <button
+          type="button"
+          onClick={() => setMobileOpen(true)}
+          aria-label="Open menu"
+          className="flex size-9 items-center justify-center rounded-md border border-gold/25 bg-gold/8 text-gold"
+        >
           <Menu size={18} />
         </button>
       </div>
 
-      {/* ── MOBILE DRAWER ── */}
+      {/* Mobile drawer */}
       {mobileOpen && (
-        <div style={{
-          position: 'fixed', inset: 0, zIndex: 300,
-          display: 'flex',
-        }}>
-          {/* Backdrop */}
-          <div onClick={() => setMobileOpen(false)} style={{
-            position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.7)',
-          }} />
-          {/* Drawer */}
-          <div style={{
-            position: 'relative', width: 260,
-            background: 'var(--black-2)', borderRight: '1px solid var(--black-5)',
-            display: 'flex', flexDirection: 'column',
-            zIndex: 1, height: '100%',
-          }}>
-            <SidebarContent mobile />
+        <div className="fixed inset-0 z-[300] flex md:hidden">
+          <button
+            type="button"
+            aria-label="Close menu"
+            onClick={() => setMobileOpen(false)}
+            className="absolute inset-0 cursor-default bg-black/70"
+          />
+          <div className="relative z-10 flex h-full w-64 flex-col border-r border-line bg-surface">
+            <SidebarBody mobile onClose={() => setMobileOpen(false)} {...shared} />
           </div>
         </div>
       )}
 
-      {/* ── MAIN CONTENT ── */}
-      <div className="admin-main-content" style={{
-        flex: 1,
-        marginLeft: collapsed ? 64 : 240,
-        transition: 'margin-left 0.3s ease',
-        minWidth: 0,
-      }}>
-        <main style={{ padding: '32px', maxWidth: 1400, minWidth: 0 }}>
+      {/* Content */}
+      <div
+        className={`min-w-0 pt-14 transition-[padding] duration-300 md:pt-0 ${
+          collapsed ? 'md:pl-16' : 'md:pl-60'
+        }`}
+      >
+        <main className="mx-auto min-w-0 max-w-[1400px] p-5 md:p-8">
           <Outlet />
         </main>
       </div>
-
-      <style>{`
-        @media (max-width: 768px) {
-          .admin-desktop-sidebar { display: none !important; }
-          .admin-mobile-topbar   { display: flex !important; }
-          .admin-main-content    { margin-left: 0 !important; padding-top: 56px; }
-        }
-        @media (min-width: 769px) {
-          .admin-mobile-topbar { display: none !important; }
-        }
-      `}</style>
     </div>
   )
 }

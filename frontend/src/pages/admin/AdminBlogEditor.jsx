@@ -1,105 +1,219 @@
 // src/pages/admin/AdminBlogEditor.jsx
-import { useState, useEffect } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useEffect } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import toast from 'react-hot-toast'
-import { blogAPI } from '../../lib/api'
-import { Save, Loader, ArrowLeft, Eye, EyeOff } from 'lucide-react'
+import { ArrowLeft, Eye, EyeOff, Save } from 'lucide-react'
+import { apiErrorMessage, blogAPI } from '../../lib/api'
+import PageMeta from '../../components/ui/PageMeta'
+import Spinner, { PageLoader } from '../../components/ui/Spinner'
 
 export default function AdminBlogEditor() {
   const { id } = useParams()
   const navigate = useNavigate()
-  const qc = useQueryClient()
-  const isEdit = !!id
+  const queryClient = useQueryClient()
+  const isEdit = Boolean(id)
 
-  const { data } = useQuery({
-    queryKey: ['blog-post-edit', id],
-    queryFn: () => blogAPI.getBySlug(id).then(r => r.data), // using id as slug fallback
+  const { data, isPending } = useQuery({
+    queryKey: ['admin-blog-post', id],
+    // The previous version called the public by-slug endpoint with the post id,
+    // which always 404'd and left the editor blank.
+    queryFn: () => blogAPI.adminGetById(id),
     enabled: isEdit,
   })
 
-  const { register, handleSubmit, setValue, watch } = useForm({
-    defaultValues: { title: '', excerpt: '', content: '', coverImage: '', isPublished: false, tags: '' }
+  const {
+    register,
+    handleSubmit,
+    reset,
+    watch,
+    formState: { errors, isDirty },
+  } = useForm({
+    defaultValues: {
+      title: '',
+      excerpt: '',
+      content: '',
+      coverImage: '',
+      isPublished: false,
+      tags: '',
+    },
   })
 
   useEffect(() => {
-    if (data?.post) {
-      const p = data.post
-      setValue('title', p.title)
-      setValue('excerpt', p.excerpt || '')
-      setValue('content', p.content)
-      setValue('coverImage', p.coverImage || '')
-      setValue('isPublished', p.isPublished)
-      setValue('tags', p.tags?.map(t => t.name).join(', ') || '')
-    }
-  }, [data])
+    const post = data?.post
+    if (!post) return
+    reset({
+      title: post.title,
+      excerpt: post.excerpt ?? '',
+      content: post.content,
+      coverImage: post.coverImage ?? '',
+      isPublished: post.isPublished,
+      tags: post.tags?.map((tag) => tag.name).join(', ') ?? '',
+    })
+  }, [data, reset])
+
+  // Warn before losing unsaved edits on a browser navigation.
+  useEffect(() => {
+    if (!isDirty) return undefined
+    const handler = (event) => event.preventDefault()
+    window.addEventListener('beforeunload', handler)
+    return () => window.removeEventListener('beforeunload', handler)
+  }, [isDirty])
 
   const saveMutation = useMutation({
-    mutationFn: (formData) => {
-      const payload = { ...formData, tags: formData.tags ? formData.tags.split(',').map(t => t.trim()).filter(Boolean) : [] }
-      return isEdit ? blogAPI.update(id, payload).then(r => r.data) : blogAPI.create(payload).then(r => r.data)
+    mutationFn: (values) => {
+      const payload = {
+        ...values,
+        tags: values.tags
+          ? values.tags.split(',').map((tag) => tag.trim()).filter(Boolean)
+          : [],
+      }
+      return isEdit ? blogAPI.update(id, payload) : blogAPI.create(payload)
     },
-    onSuccess: () => { qc.invalidateQueries(['admin-blog']); toast.success(isEdit ? 'Post updated' : 'Post created'); navigate('/admin/blog') },
-    onError: () => toast.error('Save failed'),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-blog'] })
+      queryClient.invalidateQueries({ queryKey: ['blog-posts'] })
+      toast.success(isEdit ? 'Post updated' : 'Post created')
+      navigate('/admin/blog')
+    },
+    onError: (error) => toast.error(apiErrorMessage(error, 'Save failed')),
   })
 
   const isPublished = watch('isPublished')
+  const coverImage = watch('coverImage')
+
+  if (isEdit && isPending) return <PageLoader label="Loading post…" />
 
   return (
-    <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 32 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <button onClick={() => navigate('/admin/blog')} style={{ color: 'var(--grey-light)' }}><ArrowLeft size={20} /></button>
-          <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 28 }}>{isEdit ? 'Edit Post' : 'New Post'}</h1>
+    <form onSubmit={handleSubmit((values) => saveMutation.mutate(values))} noValidate>
+      <PageMeta title={isEdit ? 'Edit Post — Admin' : 'New Post — Admin'} />
+
+      <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => navigate('/admin/blog')}
+            aria-label="Back to posts"
+            className="text-subtle hover:text-cream"
+          >
+            <ArrowLeft size={20} />
+          </button>
+          <h1 className="font-display text-[28px]">{isEdit ? 'Edit Post' : 'New Post'}</h1>
         </div>
-        <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 13, color: 'var(--grey-light)' }}>
-            {isPublished ? <Eye size={16} color="var(--gold)" /> : <EyeOff size={16} />}
-            <input {...register('isPublished')} type="checkbox" style={{ accentColor: 'var(--gold)' }} />
+
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex cursor-pointer items-center gap-2 text-[13px] text-subtle">
+            {isPublished ? (
+              <Eye size={16} className="text-gold" aria-hidden="true" />
+            ) : (
+              <EyeOff size={16} aria-hidden="true" />
+            )}
+            <input type="checkbox" {...register('isPublished')} className="accent-gold" />
             {isPublished ? 'Published' : 'Draft'}
           </label>
-          <button onClick={handleSubmit(d => saveMutation.mutate(d))} className="btn btn-gold" disabled={saveMutation.isPending}>
-            {saveMutation.isPending ? <Loader size={15} style={{ animation: 'spin 1s linear infinite' }} /> : <><Save size={15} /> Save Post</>}
+
+          <button type="submit" className="btn btn-gold btn-sm" disabled={saveMutation.isPending}>
+            {saveMutation.isPending ? (
+              <Spinner />
+            ) : (
+              <>
+                <Save size={15} /> Save Post
+              </>
+            )}
           </button>
         </div>
-      </div>
+      </header>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 300px', gap: 24 }}>
+      <div className="grid gap-6 lg:grid-cols-[1fr_19rem]">
         <div>
-          <div style={{ marginBottom: 20 }}>
-            <label className="input-label">Title</label>
-            <input {...register('title', { required: true })} className="input-field" placeholder="Post title..." style={{ fontSize: 18 }} />
+          <div className="mb-5">
+            <label className="input-label" htmlFor="title">
+              Title
+            </label>
+            <input
+              id="title"
+              {...register('title', { required: 'Title is required' })}
+              className="input-field text-lg"
+              placeholder="Post title…"
+              aria-invalid={Boolean(errors.title)}
+            />
+            {errors.title && <p className="input-error">{errors.title.message}</p>}
           </div>
-          <div style={{ marginBottom: 20 }}>
-            <label className="input-label">Excerpt / Summary</label>
-            <textarea {...register('excerpt')} className="input-field" rows={2} placeholder="Brief description shown in listing..." style={{ resize: 'vertical' }} />
+
+          <div className="mb-5">
+            <label className="input-label" htmlFor="excerpt">
+              Excerpt / Summary
+            </label>
+            <textarea
+              id="excerpt"
+              rows={2}
+              {...register('excerpt')}
+              className="input-field resize-y"
+              placeholder="Brief description shown in the listing…"
+            />
           </div>
+
           <div>
-            <label className="input-label">Content</label>
-            <textarea {...register('content', { required: true })} className="input-field" rows={20}
-              placeholder="Write your post content here... You can use HTML for formatting."
-              style={{ resize: 'vertical', fontFamily: 'monospace', fontSize: 13, lineHeight: 1.7 }} />
-            <p style={{ fontSize: 11, color: 'var(--grey-mid)', marginTop: 4 }}>Tip: You can use basic HTML tags for formatting — &lt;h2&gt;, &lt;p&gt;, &lt;strong&gt;, &lt;em&gt;, &lt;ul&gt;, &lt;li&gt;</p>
+            <label className="input-label" htmlFor="content">
+              Content
+            </label>
+            <textarea
+              id="content"
+              rows={20}
+              {...register('content', { required: 'Content is required' })}
+              className="input-field resize-y font-mono text-[13px] leading-relaxed"
+              placeholder="Write your post here. Basic HTML is supported."
+              aria-invalid={Boolean(errors.content)}
+            />
+            {errors.content && <p className="input-error">{errors.content.message}</p>}
+            <p className="mt-1 text-[11px] text-muted">
+              Supported tags: &lt;h2&gt;, &lt;h3&gt;, &lt;p&gt;, &lt;strong&gt;, &lt;em&gt;,
+              &lt;ul&gt;, &lt;li&gt;, &lt;a&gt;, &lt;blockquote&gt;, &lt;img&gt;. Anything else is
+              stripped when the post is displayed.
+            </p>
           </div>
         </div>
 
-        <div>
-          <div style={{ background: 'var(--black-2)', border: '1px solid var(--black-5)', borderRadius: 8, padding: 20 }}>
-            <div style={{ marginBottom: 16 }}>
-              <label className="input-label">Cover Image URL</label>
-              <input {...register('coverImage')} className="input-field" placeholder="https://..." />
+        <aside>
+          <div className="panel p-5">
+            <div className="mb-4">
+              <label className="input-label" htmlFor="coverImage">
+                Cover Image URL
+              </label>
+              <input
+                id="coverImage"
+                {...register('coverImage')}
+                className="input-field"
+                placeholder="https://…"
+              />
             </div>
-            {watch('coverImage') && (
-              <img src={watch('coverImage')} alt="" style={{ width: '100%', aspectRatio: '16/9', objectFit: 'cover', borderRadius: 4, marginBottom: 16 }} onError={e => e.target.style.display='none'} />
+
+            {coverImage && (
+              <img
+                src={coverImage}
+                alt=""
+                className="mb-4 aspect-video w-full rounded-sm object-cover"
+                onError={(event) => {
+                  event.currentTarget.style.display = 'none'
+                }}
+              />
             )}
+
             <div>
-              <label className="input-label">Tags <span style={{ color: 'var(--grey-mid)' }}>(comma separated)</span></label>
-              <input {...register('tags')} className="input-field" placeholder="wedding, behind-the-scenes, tips" />
+              <label className="input-label" htmlFor="tags">
+                Tags <span className="text-muted">(comma separated)</span>
+              </label>
+              <input
+                id="tags"
+                {...register('tags')}
+                className="input-field"
+                placeholder="wedding, behind the scenes, tips"
+              />
             </div>
           </div>
-        </div>
+        </aside>
       </div>
-    </div>
+    </form>
   )
 }

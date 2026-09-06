@@ -1,87 +1,139 @@
 // src/pages/AccountPage.jsx
 import { useQuery } from '@tanstack/react-query'
-import { motion } from 'framer-motion'
-import { format } from 'date-fns'
 import { Link } from 'react-router-dom'
-import { useAuthStore } from '../store/authStore'
+import { motion } from 'framer-motion'
+import { ArrowRight, Calendar, Clock, User } from 'lucide-react'
 import { bookingAPI } from '../lib/api'
-import { Calendar, Clock, User, ArrowRight } from 'lucide-react'
+import { formatBookingDate, naira } from '../lib/format'
+import { useAuthStore } from '../store/authStore'
+import PageMeta from '../components/ui/PageMeta'
+import { PageLoader } from '../components/ui/Spinner'
+import EmptyState from '../components/ui/EmptyState'
 
-const statusColor = { CONFIRMED: 'badge-green', COMPLETED: 'badge-gold', NO_SHOW: 'badge-grey', CANCELLED: 'badge-red' }
+const STATUS_BADGE = {
+  CONFIRMED: 'badge-green',
+  COMPLETED: 'badge-gold',
+  NO_SHOW: 'badge-grey',
+  CANCELLED: 'badge-red',
+}
 
 export default function AccountPage() {
-  const { user } = useAuthStore()
-  const { data, isLoading } = useQuery({ queryKey: ['my-bookings'], queryFn: () => bookingAPI.getMine().then(r => r.data) })
-  const bookings = data?.bookings || []
-  const upcoming = bookings.filter(b => b.status === 'CONFIRMED' && new Date(b.scheduledDate) >= new Date())
-  const past = bookings.filter(b => b.status !== 'CONFIRMED' || new Date(b.scheduledDate) < new Date())
+  const user = useAuthStore((s) => s.user)
+
+  const { data, isPending } = useQuery({
+    queryKey: ['my-bookings'],
+    queryFn: bookingAPI.getMine,
+  })
+
+  const bookings = data?.bookings ?? []
+
+  // Compare on the UTC day so a session later today still counts as upcoming.
+  const todayUTC = new Date()
+  todayUTC.setUTCHours(0, 0, 0, 0)
+
+  const isUpcoming = (booking) =>
+    booking.status === 'CONFIRMED' && new Date(booking.scheduledDate) >= todayUTC
+
+  const upcoming = bookings.filter(isUpcoming)
+  const past = bookings.filter((booking) => !isUpcoming(booking))
 
   return (
-    <div style={{ paddingTop: 100 }}>
-      <div className="container" style={{ maxWidth: 860, paddingTop: 40, paddingBottom: 80 }}>
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} style={{ marginBottom: 40 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 8 }}>
-            <div style={{ width: 52, height: 52, borderRadius: '50%', background: 'var(--gold-muted)', border: '1px solid var(--gold)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <User size={22} color="var(--gold)" />
-            </div>
-            <div>
-              <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 32 }}>{user?.firstName} {user?.lastName}</h1>
-              <p style={{ fontSize: 13, color: 'var(--grey-light)' }}>{user?.email}</p>
-            </div>
-          </div>
-        </motion.div>
+    <div className="pt-25">
+      <PageMeta title="My Account" />
 
-        {isLoading ? <div style={{ display: 'flex', justifyContent: 'center', padding: 60 }}><div className="spinner" /></div> : (
+      <div className="container-page max-w-4xl pb-20 pt-10">
+        <motion.header
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="mb-10 flex items-center gap-4"
+        >
+          <span className="flex size-13 shrink-0 items-center justify-center rounded-full border border-gold bg-gold/15">
+            <User size={22} className="text-gold" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h1 className="truncate font-display text-3xl">
+              {user?.firstName} {user?.lastName}
+            </h1>
+            <p className="truncate text-[13px] text-subtle">{user?.email}</p>
+          </div>
+        </motion.header>
+
+        {isPending ? (
+          <PageLoader label="Loading your bookings…" />
+        ) : (
           <>
-            {/* Upcoming */}
-            <div style={{ marginBottom: 40 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-                <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 26 }}>Upcoming Sessions</h2>
-                <Link to="/book" className="btn btn-gold" style={{ padding: '10px 20px', fontSize: 12 }}>Book Another <ArrowRight size={13} /></Link>
+            <section className="mb-10">
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+                <h2 className="font-display text-[26px]">Upcoming Sessions</h2>
+                <Link to="/book" className="btn btn-gold btn-sm">
+                  Book Another <ArrowRight size={13} />
+                </Link>
               </div>
+
               {upcoming.length === 0 ? (
-                <div style={{ background: 'var(--black-2)', border: '1px solid var(--black-5)', borderRadius: 8, padding: '40px', textAlign: 'center', color: 'var(--grey-mid)' }}>
-                  <Calendar size={32} style={{ marginBottom: 12, opacity: 0.4 }} />
-                  <p style={{ marginBottom: 8 }}>No upcoming bookings</p>
-                  <Link to="/book" style={{ fontSize: 14, color: 'var(--gold)' }}>Book your first session →</Link>
-                </div>
+                <EmptyState
+                  icon={Calendar}
+                  title="No upcoming bookings"
+                  description="Your next session will appear here once you book."
+                  action={
+                    <Link to="/book" className="btn btn-gold btn-sm">
+                      Book your first session
+                    </Link>
+                  }
+                />
               ) : (
-                <div style={{ display: 'grid', gap: 12 }}>
-                  {upcoming.map(b => (
-                    <div key={b.id} style={{ background: 'var(--black-2)', border: '1px solid rgba(212,175,55,0.2)', borderRadius: 8, padding: '20px 24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16 }}>
-                      <div>
-                        <p style={{ fontWeight: 500, marginBottom: 4 }}>{b.service?.name}</p>
-                        <div style={{ display: 'flex', gap: 16, fontSize: 13, color: 'var(--grey-light)' }}>
-                          <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><Calendar size={12} />{format(new Date(b.scheduledDate), 'EEE, MMM d, yyyy')}</span>
-                          <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><Clock size={12} />{b.startTime} – {b.endTime}</span>
+                <ul className="grid gap-3">
+                  {upcoming.map((booking) => (
+                    <li
+                      key={booking.id}
+                      className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-gold/20 bg-surface px-6 py-5"
+                    >
+                      <div className="min-w-0">
+                        <p className="mb-1 font-medium">{booking.service?.name}</p>
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-subtle">
+                          <span className="flex items-center gap-1">
+                            <Calendar size={12} aria-hidden="true" />
+                            {formatBookingDate(booking.scheduledDate, 'EEE, MMM d, yyyy')}
+                          </span>
+                          <span className="flex items-center gap-1">
+                            <Clock size={12} aria-hidden="true" />
+                            {booking.startTime} – {booking.endTime}
+                          </span>
                         </div>
                       </div>
-                      <div style={{ textAlign: 'right' }}>
-                        <p style={{ color: 'var(--gold)', fontWeight: 500, marginBottom: 6 }}>₦{Number(b.totalPrice).toLocaleString()}</p>
-                        <span className="badge badge-green" style={{ fontSize: 10 }}>CONFIRMED</span>
+                      <div className="text-right">
+                        <p className="mb-1.5 font-medium text-gold">{naira(booking.totalPrice)}</p>
+                        <span className="badge badge-green !text-[10px]">Confirmed</span>
                       </div>
-                    </div>
+                    </li>
                   ))}
-                </div>
+                </ul>
               )}
-            </div>
+            </section>
 
-            {/* Past */}
             {past.length > 0 && (
-              <div>
-                <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 26, marginBottom: 20 }}>Past Sessions</h2>
-                <div style={{ display: 'grid', gap: 8 }}>
-                  {past.map(b => (
-                    <div key={b.id} style={{ background: 'var(--black-2)', border: '1px solid var(--black-5)', borderRadius: 8, padding: '16px 24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', opacity: 0.7 }}>
+              <section>
+                <h2 className="mb-5 font-display text-[26px]">Past Sessions</h2>
+                <ul className="grid gap-2">
+                  {past.map((booking) => (
+                    <li
+                      key={booking.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-6 py-4 opacity-75"
+                    >
                       <div>
-                        <p style={{ fontSize: 14, marginBottom: 2 }}>{b.service?.name}</p>
-                        <p style={{ fontSize: 12, color: 'var(--grey-mid)' }}>{format(new Date(b.scheduledDate), 'MMM d, yyyy')} · {b.startTime}</p>
+                        <p className="mb-0.5 text-sm">{booking.service?.name}</p>
+                        <p className="text-xs text-muted">
+                          {formatBookingDate(booking.scheduledDate, 'MMM d, yyyy')} ·{' '}
+                          {booking.startTime}
+                        </p>
                       </div>
-                      <span className={`badge ${statusColor[b.status] || 'badge-grey'}`} style={{ fontSize: 10 }}>{b.status}</span>
-                    </div>
+                      <span className={`badge ${STATUS_BADGE[booking.status] ?? 'badge-grey'} !text-[10px]`}>
+                        {booking.status.replace('_', ' ')}
+                      </span>
+                    </li>
                   ))}
-                </div>
-              </div>
+                </ul>
+              </section>
             )}
           </>
         )}

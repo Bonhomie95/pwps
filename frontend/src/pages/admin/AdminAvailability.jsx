@@ -1,175 +1,396 @@
 // src/pages/admin/AdminAvailability.jsx
-import { useState } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { format, addDays } from 'date-fns'
+import { useEffect, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { addDays, format } from 'date-fns'
 import toast from 'react-hot-toast'
-import { availabilityAPI, serviceAPI } from '../../lib/api'
-import { Plus, Trash2, Save, Loader } from 'lucide-react'
+import { Save, Trash2 } from 'lucide-react'
+import { apiErrorMessage, availabilityAPI } from '../../lib/api'
+import { formatBookingDate, formatTime, naira } from '../../lib/format'
+import PageMeta from '../../components/ui/PageMeta'
+import Spinner from '../../components/ui/Spinner'
 
-const DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday']
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+const TABS = [
+  { key: 'hours', label: 'Working Hours' },
+  { key: 'blocked', label: 'Block Dates' },
+  { key: 'pricing', label: 'Slot Pricing' },
+]
+
+// Sessions are whole-hour slots, so the picker offers hours rather than a free
+// time input — a "14:30" from <input type="time"> was rejected by the API.
+const HOUR_OPTIONS = Array.from({ length: 24 }, (_, hour) => `${String(hour).padStart(2, '0')}:00`)
+
+const tomorrow = () => format(addDays(new Date(), 1), 'yyyy-MM-dd')
 
 export default function AdminAvailability() {
   const [tab, setTab] = useState('hours')
+  const queryClient = useQueryClient()
+
+  // ─── Working hours ─────────────────────────────────────────────────────────
+  const { data: hoursData } = useQuery({
+    queryKey: ['working-hours'],
+    queryFn: availabilityAPI.getHours,
+  })
+
+  const [draftHours, setDraftHours] = useState([])
+  useEffect(() => {
+    if (hoursData?.hours) setDraftHours(hoursData.hours)
+  }, [hoursData])
+
+  const editHour = (dayOfWeek, field, value) =>
+    setDraftHours((current) =>
+      current.map((hour) => (hour.dayOfWeek === dayOfWeek ? { ...hour, [field]: value } : hour)),
+    )
+
+  const saveHours = useMutation({
+    mutationFn: (hours) => availabilityAPI.updateHours({ hours }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['working-hours'] })
+      queryClient.invalidateQueries({ queryKey: ['slots'] })
+      toast.success('Working hours updated')
+    },
+    onError: (error) => toast.error(apiErrorMessage(error, 'Could not save hours')),
+  })
+
+  // ─── Blocked dates ─────────────────────────────────────────────────────────
   const [blockDate, setBlockDate] = useState('')
   const [blockReason, setBlockReason] = useState('')
+
+  const { data: blockedData } = useQuery({
+    queryKey: ['blocked-dates'],
+    queryFn: availabilityAPI.getBlocked,
+  })
+  const blocked = blockedData?.blocked ?? []
+
+  const refreshBlocked = () => {
+    queryClient.invalidateQueries({ queryKey: ['blocked-dates'] })
+    queryClient.invalidateQueries({ queryKey: ['slots'] })
+  }
+
+  const addBlocked = useMutation({
+    mutationFn: () => availabilityAPI.addBlocked({ date: blockDate, reason: blockReason }),
+    onSuccess: () => {
+      refreshBlocked()
+      setBlockDate('')
+      setBlockReason('')
+      toast.success('Date blocked')
+    },
+    onError: (error) => toast.error(apiErrorMessage(error, 'Could not block date')),
+  })
+
+  const removeBlocked = useMutation({
+    mutationFn: availabilityAPI.removeBlocked,
+    onSuccess: () => {
+      refreshBlocked()
+      toast.success('Date unblocked')
+    },
+    onError: (error) => toast.error(apiErrorMessage(error, 'Could not unblock date')),
+  })
+
+  // ─── Slot pricing ──────────────────────────────────────────────────────────
   const [priceDate, setPriceDate] = useState('')
   const [priceTime, setPriceTime] = useState('')
   const [priceAmount, setPriceAmount] = useState('')
-  const qc = useQueryClient()
 
-  const { data: hoursData } = useQuery({ queryKey: ['working-hours'], queryFn: () => availabilityAPI.getHours().then(r => r.data) })
-  const { data: blockedData } = useQuery({ queryKey: ['blocked-dates'], queryFn: () => availabilityAPI.getBlocked().then(r => r.data) })
-  const { data: slotsData } = useQuery({
+  const { data: overridesData } = useQuery({
     queryKey: ['price-overrides', priceDate],
-    queryFn: () => availabilityAPI.getPriceOverrides(priceDate).then(r => r.data),
-    enabled: !!priceDate,
+    queryFn: () => availabilityAPI.getPriceOverrides(priceDate),
+    enabled: Boolean(priceDate),
   })
-  const { data: servicesData } = useQuery({ queryKey: ['services'], queryFn: () => serviceAPI.getAll().then(r => r.data) })
+  const overrides = overridesData?.overrides ?? []
 
-  const hours = hoursData?.hours || []
-  const blocked = blockedData?.blocked || []
-  const overrides = slotsData?.overrides || []
-  const services = servicesData?.services || []
-
-  const [workingHoursState, setWorkingHoursState] = useState(null)
-  const currentHours = workingHoursState || hours
-
-  const updateHoursMutation = useMutation({
-    mutationFn: (data) => availabilityAPI.updateHours(data).then(r => r.data),
-    onSuccess: () => { qc.invalidateQueries(['working-hours']); toast.success('Working hours updated') },
-  })
-
-  const addBlockedMutation = useMutation({
-    mutationFn: () => availabilityAPI.addBlocked({ date: blockDate, reason: blockReason }).then(r => r.data),
-    onSuccess: () => { qc.invalidateQueries(['blocked-dates']); setBlockDate(''); setBlockReason(''); toast.success('Date blocked') },
-  })
-
-  const removeBlockedMutation = useMutation({
-    mutationFn: (id) => availabilityAPI.removeBlocked(id).then(r => r.data),
-    onSuccess: () => { qc.invalidateQueries(['blocked-dates']); toast.success('Date unblocked') },
-  })
-
-  const setPriceOverrideMutation = useMutation({
-    mutationFn: () => availabilityAPI.setPriceOverride({ date: priceDate, startTime: priceTime, price: Number(priceAmount) }).then(r => r.data),
-    onSuccess: () => { qc.invalidateQueries(['price-overrides']); setPriceTime(''); setPriceAmount(''); toast.success('Price override set') },
-  })
-
-  const deletePriceOverride = useMutation({
-    mutationFn: (id) => availabilityAPI.deletePriceOverride(id).then(r => r.data),
-    onSuccess: () => { qc.invalidateQueries(['price-overrides']); toast.success('Override removed') },
-  })
-
-  const editHour = (dayOfWeek, field, value) => {
-    const base = workingHoursState || hours
-    setWorkingHoursState(base.map(h => h.dayOfWeek === dayOfWeek ? { ...h, [field]: value } : h))
+  const refreshOverrides = () => {
+    queryClient.invalidateQueries({ queryKey: ['price-overrides'] })
+    queryClient.invalidateQueries({ queryKey: ['slots'] })
   }
 
-  const tabs = ['hours', 'blocked', 'pricing']
+  const setOverride = useMutation({
+    mutationFn: () =>
+      availabilityAPI.setPriceOverride({
+        date: priceDate,
+        startTime: priceTime,
+        price: Number(priceAmount),
+      }),
+    onSuccess: () => {
+      refreshOverrides()
+      setPriceTime('')
+      setPriceAmount('')
+      toast.success('Price override set')
+    },
+    onError: (error) => toast.error(apiErrorMessage(error, 'Could not set price')),
+  })
+
+  const deleteOverride = useMutation({
+    mutationFn: availabilityAPI.deletePriceOverride,
+    onSuccess: () => {
+      refreshOverrides()
+      toast.success('Override removed')
+    },
+    onError: (error) => toast.error(apiErrorMessage(error, 'Could not remove override')),
+  })
 
   return (
     <div>
-      <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 32, marginBottom: 24 }}>Availability & Pricing</h1>
+      <PageMeta title="Availability — Admin" />
 
-      <div style={{ display: 'flex', gap: 0, marginBottom: 32, borderBottom: '1px solid var(--black-5)' }}>
-        {tabs.map(t => (
-          <button key={t} onClick={() => setTab(t)} style={{
-            padding: '12px 24px', fontSize: 13, textTransform: 'capitalize',
-            borderBottom: `2px solid ${tab === t ? 'var(--gold)' : 'transparent'}`,
-            color: tab === t ? 'var(--gold)' : 'var(--grey-light)',
-            background: 'transparent', cursor: 'pointer', transition: 'all 0.2s',
-          }}>{t === 'hours' ? 'Working Hours' : t === 'blocked' ? 'Block Dates' : 'Slot Pricing'}</button>
+      <h1 className="mb-6 font-display text-3xl">Availability &amp; Pricing</h1>
+
+      <div role="tablist" className="mb-8 flex border-b border-line">
+        {TABS.map(({ key, label }) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={tab === key}
+            onClick={() => setTab(key)}
+            className={`border-b-2 px-6 py-3 text-[13px] transition-colors ${
+              tab === key
+                ? 'border-gold text-gold'
+                : 'border-transparent text-subtle hover:text-cream'
+            }`}
+          >
+            {label}
+          </button>
         ))}
       </div>
 
-      {/* WORKING HOURS */}
+      {/* ── Working hours ── */}
       {tab === 'hours' && (
-        <div style={{ maxWidth: 600 }}>
-          <p style={{ fontSize: 14, color: 'var(--grey-light)', marginBottom: 24 }}>Set the studio's operating hours for each day of the week.</p>
-          {currentHours.map(h => (
-            <div key={h.dayOfWeek} style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '14px 0', borderBottom: '1px solid var(--black-5)' }}>
-              <div style={{ width: 100 }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-                  <input type="checkbox" checked={h.isOpen} onChange={e => editHour(h.dayOfWeek, 'isOpen', e.target.checked)} style={{ accentColor: 'var(--gold)' }} />
-                  <span style={{ fontSize: 14, color: h.isOpen ? 'var(--white)' : 'var(--grey-mid)' }}>{DAYS[h.dayOfWeek]}</span>
-                </label>
-              </div>
-              {h.isOpen ? (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <input type="time" value={h.openTime} onChange={e => editHour(h.dayOfWeek, 'openTime', e.target.value)}
-                    style={{ background: 'var(--black-3)', border: '1px solid var(--black-5)', color: 'var(--white)', padding: '7px 10px', borderRadius: 4, fontSize: 13 }} />
-                  <span style={{ color: 'var(--grey-mid)', fontSize: 13 }}>to</span>
-                  <input type="time" value={h.closeTime} onChange={e => editHour(h.dayOfWeek, 'closeTime', e.target.value)}
-                    style={{ background: 'var(--black-3)', border: '1px solid var(--black-5)', color: 'var(--white)', padding: '7px 10px', borderRadius: 4, fontSize: 13 }} />
+        <div className="max-w-2xl">
+          <p className="mb-6 text-sm text-subtle">
+            Set the studio&apos;s operating hours for each day of the week. Slots are generated
+            hourly between the open and close times.
+          </p>
+
+          {draftHours.map((hour) => (
+            <div
+              key={hour.dayOfWeek}
+              className="flex flex-wrap items-center gap-4 border-b border-line py-3.5"
+            >
+              <label className="flex w-28 cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={hour.isOpen}
+                  onChange={(event) => editHour(hour.dayOfWeek, 'isOpen', event.target.checked)}
+                  className="accent-gold"
+                />
+                <span className={`text-sm ${hour.isOpen ? 'text-cream' : 'text-muted'}`}>
+                  {DAYS[hour.dayOfWeek]}
+                </span>
+              </label>
+
+              {hour.isOpen ? (
+                <div className="flex items-center gap-3">
+                  <select
+                    value={hour.openTime}
+                    aria-label={`${DAYS[hour.dayOfWeek]} opening time`}
+                    onChange={(event) => editHour(hour.dayOfWeek, 'openTime', event.target.value)}
+                    className="rounded-sm border border-line bg-surface-2 px-2.5 py-1.5 text-[13px] text-cream"
+                  >
+                    {HOUR_OPTIONS.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="text-[13px] text-muted">to</span>
+                  <select
+                    value={hour.closeTime}
+                    aria-label={`${DAYS[hour.dayOfWeek]} closing time`}
+                    onChange={(event) => editHour(hour.dayOfWeek, 'closeTime', event.target.value)}
+                    className="rounded-sm border border-line bg-surface-2 px-2.5 py-1.5 text-[13px] text-cream"
+                  >
+                    {HOUR_OPTIONS.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                  </select>
+                  {hour.closeTime <= hour.openTime && (
+                    <span className="text-xs text-danger">Close must be after open</span>
+                  )}
                 </div>
-              ) : <span style={{ fontSize: 13, color: 'var(--grey-mid)' }}>Closed</span>}
+              ) : (
+                <span className="text-[13px] text-muted">Closed</span>
+              )}
             </div>
           ))}
-          <button onClick={() => updateHoursMutation.mutate({ hours: currentHours })} className="btn btn-gold" style={{ marginTop: 24 }} disabled={updateHoursMutation.isPending}>
-            {updateHoursMutation.isPending ? <Loader size={15} style={{ animation: 'spin 1s linear infinite' }} /> : <><Save size={15} /> Save Hours</>}
+
+          <button
+            type="button"
+            onClick={() => saveHours.mutate(draftHours)}
+            disabled={
+              saveHours.isPending ||
+              draftHours.some((hour) => hour.isOpen && hour.closeTime <= hour.openTime)
+            }
+            className="btn btn-gold mt-6"
+          >
+            {saveHours.isPending ? (
+              <Spinner />
+            ) : (
+              <>
+                <Save size={15} /> Save Hours
+              </>
+            )}
           </button>
         </div>
       )}
 
-      {/* BLOCKED DATES */}
+      {/* ── Blocked dates ── */}
       {tab === 'blocked' && (
-        <div style={{ maxWidth: 600 }}>
-          <p style={{ fontSize: 14, color: 'var(--grey-light)', marginBottom: 24 }}>Block specific dates — holidays, personal days, etc. Clients won't be able to book these dates.</p>
-          <div style={{ display: 'flex', gap: 12, marginBottom: 24 }}>
-            <input type="date" value={blockDate} onChange={e => setBlockDate(e.target.value)} className="input-field" style={{ flex: 1 }} min={format(addDays(new Date(), 1), 'yyyy-MM-dd')} />
-            <input value={blockReason} onChange={e => setBlockReason(e.target.value)} className="input-field" style={{ flex: 2 }} placeholder="Reason (optional)" />
-            <button onClick={() => addBlockedMutation.mutate()} className="btn btn-gold" disabled={!blockDate || addBlockedMutation.isPending}>Block</button>
+        <div className="max-w-2xl">
+          <p className="mb-6 text-sm text-subtle">
+            Block specific dates — holidays, personal days, maintenance. Clients cannot book these.
+          </p>
+
+          <div className="mb-6 flex flex-wrap gap-3">
+            <input
+              type="date"
+              value={blockDate}
+              min={tomorrow()}
+              onChange={(event) => setBlockDate(event.target.value)}
+              aria-label="Date to block"
+              className="input-field flex-1"
+            />
+            <input
+              value={blockReason}
+              onChange={(event) => setBlockReason(event.target.value)}
+              className="input-field flex-2"
+              placeholder="Reason (shown to clients, optional)"
+              aria-label="Reason"
+            />
+            <button
+              type="button"
+              onClick={() => addBlocked.mutate()}
+              disabled={!blockDate || addBlocked.isPending}
+              className="btn btn-gold"
+            >
+              {addBlocked.isPending ? <Spinner /> : 'Block'}
+            </button>
           </div>
-          <div style={{ display: 'grid', gap: 8 }}>
-            {blocked.map(b => (
-              <div key={b.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--black-2)', border: '1px solid var(--black-5)', borderRadius: 6, padding: '12px 16px' }}>
-                <div>
-                  <p style={{ fontSize: 14, fontWeight: 500 }}>{format(new Date(b.date), 'EEEE, MMMM d, yyyy')}</p>
-                  {b.reason && <p style={{ fontSize: 12, color: 'var(--grey-mid)', marginTop: 2 }}>{b.reason}</p>}
-                </div>
-                <button onClick={() => removeBlockedMutation.mutate(b.id)} style={{ color: '#f87171', padding: '6px' }}><Trash2 size={15} /></button>
-              </div>
-            ))}
-            {blocked.length === 0 && <p style={{ fontSize: 14, color: 'var(--grey-mid)', textAlign: 'center', padding: '32px 0' }}>No blocked dates</p>}
-          </div>
+
+          {blocked.length === 0 ? (
+            <p className="py-8 text-center text-sm text-muted">No blocked dates</p>
+          ) : (
+            <ul className="grid gap-2">
+              {blocked.map((entry) => (
+                <li
+                  key={entry.id}
+                  className="flex items-center justify-between gap-3 rounded-md border border-line bg-surface px-4 py-3"
+                >
+                  <div>
+                    <p className="text-sm font-medium">{formatBookingDate(entry.date)}</p>
+                    {entry.reason && <p className="mt-0.5 text-xs text-muted">{entry.reason}</p>}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => removeBlocked.mutate(entry.id)}
+                    aria-label={`Unblock ${formatBookingDate(entry.date)}`}
+                    className="p-1.5 text-danger hover:bg-danger/10"
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
 
-      {/* SLOT PRICING */}
+      {/* ── Slot pricing ── */}
       {tab === 'pricing' && (
-        <div style={{ maxWidth: 700 }}>
-          <p style={{ fontSize: 14, color: 'var(--grey-light)', marginBottom: 24 }}>Override the price for a specific time slot on a specific date. Leave blank to use the service's base price.</p>
-          <div style={{ display: 'flex', gap: 12, marginBottom: 24, flexWrap: 'wrap' }}>
+        <div className="max-w-3xl">
+          <p className="mb-6 text-sm text-subtle">
+            Override the price for one time slot on one date — useful for peak days. Slots without
+            an override use the service&apos;s base price.
+          </p>
+
+          <div className="mb-6 flex flex-wrap items-end gap-3">
             <div>
-              <label className="input-label">Date</label>
-              <input type="date" value={priceDate} onChange={e => setPriceDate(e.target.value)} className="input-field" min={format(new Date(), 'yyyy-MM-dd')} />
+              <label className="input-label" htmlFor="priceDate">
+                Date
+              </label>
+              <input
+                id="priceDate"
+                type="date"
+                value={priceDate}
+                min={tomorrow()}
+                onChange={(event) => setPriceDate(event.target.value)}
+                className="input-field"
+              />
             </div>
             <div>
-              <label className="input-label">Time Slot</label>
-              <input type="time" value={priceTime} onChange={e => setPriceTime(e.target.value)} className="input-field" step="3600" />
+              <label className="input-label" htmlFor="priceTime">
+                Time Slot
+              </label>
+              <select
+                id="priceTime"
+                value={priceTime}
+                onChange={(event) => setPriceTime(event.target.value)}
+                className="input-field"
+              >
+                <option value="">Select…</option>
+                {HOUR_OPTIONS.map((option) => (
+                  <option key={option} value={option}>
+                    {formatTime(option)}
+                  </option>
+                ))}
+              </select>
             </div>
             <div>
-              <label className="input-label">Custom Price (₦)</label>
-              <input type="number" value={priceAmount} onChange={e => setPriceAmount(e.target.value)} className="input-field" placeholder="e.g. 80000" />
+              <label className="input-label" htmlFor="priceAmount">
+                Custom Price (₦)
+              </label>
+              <input
+                id="priceAmount"
+                type="number"
+                min={0}
+                step={1000}
+                value={priceAmount}
+                onChange={(event) => setPriceAmount(event.target.value)}
+                className="input-field"
+                placeholder="e.g. 80000"
+              />
             </div>
-            <div style={{ display: 'flex', alignItems: 'flex-end' }}>
-              <button onClick={() => setPriceOverrideMutation.mutate()} className="btn btn-gold" disabled={!priceDate || !priceTime || !priceAmount}>
-                Set Price
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setOverride.mutate()}
+              disabled={!priceDate || !priceTime || !priceAmount || setOverride.isPending}
+              className="btn btn-gold"
+            >
+              {setOverride.isPending ? <Spinner /> : 'Set Price'}
+            </button>
           </div>
 
-          {priceDate && overrides.length > 0 && (
+          {priceDate && (
             <div>
-              <p style={{ fontSize: 13, color: 'var(--grey-light)', marginBottom: 12 }}>Overrides for {format(new Date(priceDate), 'MMMM d, yyyy')}:</p>
-              <div style={{ display: 'grid', gap: 8 }}>
-                {overrides.map(o => (
-                  <div key={o.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--black-2)', border: '1px solid var(--black-5)', borderRadius: 6, padding: '10px 16px' }}>
-                    <span style={{ fontSize: 14 }}>{o.startTime} slot</span>
-                    <span style={{ color: 'var(--gold)', fontWeight: 500 }}>₦{Number(o.price).toLocaleString()}</span>
-                    <button onClick={() => deletePriceOverride.mutate(o.id)} style={{ color: '#f87171' }}><Trash2 size={14} /></button>
-                  </div>
-                ))}
-              </div>
+              <p className="mb-3 text-[13px] text-subtle">
+                Overrides for {formatBookingDate(priceDate, 'MMMM d, yyyy')}:
+              </p>
+              {overrides.length === 0 ? (
+                <p className="py-6 text-center text-sm text-muted">No overrides for this date</p>
+              ) : (
+                <ul className="grid gap-2">
+                  {overrides.map((override) => (
+                    <li
+                      key={override.id}
+                      className="flex items-center justify-between gap-4 rounded-md border border-line bg-surface px-4 py-2.5"
+                    >
+                      <span className="text-sm">{formatTime(override.startTime)} slot</span>
+                      <span className="font-medium text-gold">{naira(override.price)}</span>
+                      <button
+                        type="button"
+                        onClick={() => deleteOverride.mutate(override.id)}
+                        aria-label="Remove override"
+                        className="p-1.5 text-danger hover:bg-danger/10"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
         </div>

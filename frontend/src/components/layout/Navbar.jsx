@@ -1,16 +1,16 @@
 // src/components/layout/Navbar.jsx
-import { useState, useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
-import { Menu, X, Camera, User, LogOut } from 'lucide-react'
+import { Camera, LogOut, Menu, User, X } from 'lucide-react'
 import { useAuthStore } from '../../store/authStore'
 
-const navLinks = [
-  { to: '/',         label: 'Home' },
-  { to: '/gallery',  label: 'Gallery' },
+const NAV_LINKS = [
+  { to: '/', label: 'Home' },
+  { to: '/gallery', label: 'Gallery' },
   { to: '/services', label: 'Services' },
-  { to: '/about',    label: 'About' },
-  { to: '/blog',     label: 'Stories' },
-  { to: '/contact',  label: 'Contact' },
+  { to: '/about', label: 'About' },
+  { to: '/blog', label: 'Stories' },
+  { to: '/contact', label: 'Contact' },
 ]
 
 export default function Navbar() {
@@ -20,189 +20,163 @@ export default function Navbar() {
   const navigate = useNavigate()
 
   useEffect(() => {
-    const handler = () => setScrolled(window.scrollY > 60)
-    window.addEventListener('scroll', handler)
-    return () => window.removeEventListener('scroll', handler)
+    const onScroll = () => setScrolled(window.scrollY > 60)
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
   }, [])
 
-  // Lock body scroll when mobile menu is open
   useEffect(() => {
     document.body.style.overflow = open ? 'hidden' : ''
-    return () => { document.body.style.overflow = '' }
+    return () => {
+      document.body.style.overflow = ''
+    }
   }, [open])
 
-  const handleLogout = () => { logout(); navigate('/'); setOpen(false) }
+  const handleLogout = () => {
+    logout()
+    setOpen(false)
+    navigate('/')
+  }
+
+  const solid = scrolled || open
 
   return (
     <>
-      <nav style={{
-        position: 'fixed', top: 0, left: 0, right: 0, zIndex: 1000,
-        background: scrolled || open ? 'rgba(6,6,6,0.98)' : 'transparent',
-        backdropFilter: scrolled ? 'blur(12px)' : 'none',
-        borderBottom: scrolled ? '1px solid #1c1c1c' : '1px solid transparent',
-        transition: 'background 0.4s ease, border-color 0.4s ease',
-      }}>
-        <div className="container" style={{
-          display: 'flex', alignItems: 'center',
-          justifyContent: 'space-between', height: 68,
-        }}>
-
-          {/* Logo */}
-          <Link to="/" onClick={() => setOpen(false)} style={{
-            display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0,
-          }}>
-            <Camera size={20} color="var(--gold)" />
-            <span style={{
-              fontFamily: 'var(--font-display)', fontSize: 18,
-              fontWeight: 400, letterSpacing: '0.05em', color: 'var(--white)',
-            }}>
-              Prince White
-            </span>
+      <nav
+        className={`fixed inset-x-0 top-0 z-[400] border-b transition-[background-color,border-color,backdrop-filter] duration-400 ${
+          solid ? 'border-line bg-ink/95 backdrop-blur-md' : 'border-transparent bg-transparent'
+        }`}
+      >
+        <div className="container-page flex h-17 items-center justify-between">
+          <Link to="/" onClick={() => setOpen(false)} className="flex shrink-0 items-center gap-2.5">
+            <Camera size={20} className="text-gold" aria-hidden="true" />
+            <span className="font-display text-lg tracking-wide">Prince White</span>
           </Link>
 
-          {/* Desktop nav — hidden on mobile */}
-          <div className="pwps-desktop-nav">
-            {navLinks.map(l => (
-              <NavLink key={l.to} to={l.to} end={l.to === '/'} style={({ isActive }) => ({
-                fontSize: 12, fontWeight: 400, letterSpacing: '0.08em',
-                textTransform: 'uppercase', whiteSpace: 'nowrap',
-                color: isActive ? 'var(--gold)' : 'var(--grey-light)',
-                transition: 'color 0.2s',
-              })}>
-                {l.label}
+          {/* Desktop navigation */}
+          <div className="hidden items-center gap-7 lg:flex">
+            {NAV_LINKS.map((link) => (
+              <NavLink
+                key={link.to}
+                to={link.to}
+                end={link.to === '/'}
+                className={({ isActive }) =>
+                  `whitespace-nowrap text-xs uppercase tracking-[0.08em] transition-colors ${
+                    isActive ? 'text-gold' : 'text-subtle hover:text-cream'
+                  }`
+                }
+              >
+                {link.label}
               </NavLink>
             ))}
           </div>
 
-          {/* Right side: auth + CTA + hamburger */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
-
-            {/* Auth icons — desktop only */}
-            <div className="pwps-desktop-nav" style={{ gap: 10 }}>
+          <div className="flex shrink-0 items-center gap-2.5">
+            <div className="hidden items-center gap-3 lg:flex">
               {isAuthenticated ? (
                 <>
                   {user?.role === 'ADMIN' && (
-                    <Link to="/admin" style={{
-                      fontSize: 11, letterSpacing: '0.08em', textTransform: 'uppercase',
-                      color: 'var(--gold)', whiteSpace: 'nowrap',
-                    }}>Admin</Link>
+                    <Link
+                      to="/admin"
+                      className="whitespace-nowrap text-[11px] uppercase tracking-[0.08em] text-gold"
+                    >
+                      Admin
+                    </Link>
                   )}
-                  <Link to="/account" title="My account">
-                    <User size={17} color="var(--grey-light)" />
+                  <Link to="/account" title="My account" aria-label="My account">
+                    <User size={17} className="text-subtle transition-colors hover:text-cream" />
                   </Link>
-                  <button onClick={handleLogout} title="Logout" style={{ lineHeight: 0 }}>
-                    <LogOut size={17} color="var(--grey-light)" />
+                  <button type="button" onClick={handleLogout} title="Sign out" aria-label="Sign out">
+                    <LogOut size={17} className="text-subtle transition-colors hover:text-cream" />
                   </button>
                 </>
               ) : (
-                <Link to="/auth/login" style={{
-                  fontSize: 11, letterSpacing: '0.08em', textTransform: 'uppercase',
-                  color: 'var(--grey-light)', whiteSpace: 'nowrap',
-                }}>Sign in</Link>
+                <Link
+                  to="/auth/login"
+                  className="whitespace-nowrap text-[11px] uppercase tracking-[0.08em] text-subtle hover:text-cream"
+                >
+                  Sign in
+                </Link>
               )}
             </div>
 
-            {/* Book button — desktop only */}
-            <Link to="/book" className="btn btn-gold pwps-desktop-nav"
-              style={{ padding: '9px 18px', fontSize: 11, whiteSpace: 'nowrap' }}>
+            <Link to="/book" className="btn btn-gold btn-sm hidden lg:inline-flex">
               Book a Shoot
             </Link>
 
-            {/* Hamburger — mobile only, always white/gold so it's visible */}
             <button
-              className="pwps-mobile-menu-btn"
-              onClick={() => setOpen(!open)}
-              aria-label="Toggle menu"
-              style={{
-                display: 'none',
-                alignItems: 'center', justifyContent: 'center',
-                width: 40, height: 40,
-                color: 'var(--gold)',
-                background: 'rgba(212,175,55,0.08)',
-                border: '1px solid rgba(212,175,55,0.25)',
-                borderRadius: 6,
-                flexShrink: 0,
-              }}>
+              type="button"
+              onClick={() => setOpen((v) => !v)}
+              aria-label={open ? 'Close menu' : 'Open menu'}
+              aria-expanded={open}
+              className="flex size-10 items-center justify-center rounded-md border border-gold/25 bg-gold/8 text-gold lg:hidden"
+            >
               {open ? <X size={20} /> : <Menu size={20} />}
             </button>
           </div>
         </div>
       </nav>
 
-      {/* Mobile menu drawer */}
+      {/* Mobile drawer */}
       {open && (
-        <div style={{
-          position: 'fixed', top: 68, left: 0, right: 0, bottom: 0,
-          background: 'var(--black-2)', zIndex: 999,
-          overflowY: 'auto', borderTop: '1px solid var(--black-5)',
-        }}>
-          <div className="container" style={{ paddingTop: 20, paddingBottom: 40 }}>
-            {/* Nav links */}
-            {navLinks.map(l => (
-              <NavLink key={l.to} to={l.to} end={l.to === '/'} onClick={() => setOpen(false)}
-                style={({ isActive }) => ({
-                  display: 'block', fontSize: 18,
-                  fontFamily: 'var(--font-display)',
-                  padding: '14px 0',
-                  borderBottom: '1px solid var(--black-5)',
-                  color: isActive ? 'var(--gold)' : 'var(--white)',
-                })}>
-                {l.label}
+        <div className="fixed inset-x-0 bottom-0 top-17 z-[399] overflow-y-auto border-t border-line bg-surface lg:hidden">
+          <div className="container-page pb-10 pt-5">
+            {NAV_LINKS.map((link) => (
+              <NavLink
+                key={link.to}
+                to={link.to}
+                end={link.to === '/'}
+                onClick={() => setOpen(false)}
+                className={({ isActive }) =>
+                  `block border-b border-line py-3.5 font-display text-lg ${
+                    isActive ? 'text-gold' : 'text-cream'
+                  }`
+                }
+              >
+                {link.label}
               </NavLink>
             ))}
 
-            {/* Auth in mobile menu */}
-            <div style={{ marginTop: 24, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="mt-6 flex flex-col gap-3">
               {isAuthenticated ? (
                 <>
                   {user?.role === 'ADMIN' && (
-                    <Link to="/admin" onClick={() => setOpen(false)}
-                      style={{ fontSize: 13, color: 'var(--gold)', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
+                    <Link
+                      to="/admin"
+                      onClick={() => setOpen(false)}
+                      className="text-[13px] uppercase tracking-[0.08em] text-gold"
+                    >
                       Admin Panel
                     </Link>
                   )}
-                  <Link to="/account" onClick={() => setOpen(false)}
-                    style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, color: 'var(--grey-light)' }}>
+                  <Link
+                    to="/account"
+                    onClick={() => setOpen(false)}
+                    className="flex items-center gap-2 text-sm text-subtle"
+                  >
                     <User size={16} /> My Account
                   </Link>
-                  <button onClick={handleLogout}
-                    style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, color: 'var(--grey-light)', width: '100%', textAlign: 'left' }}>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="flex w-full items-center gap-2 text-left text-sm text-subtle"
+                  >
                     <LogOut size={16} /> Sign Out
                   </button>
                 </>
               ) : (
-                <Link to="/auth/login" onClick={() => setOpen(false)} className="btn btn-ghost"
-                  style={{ justifyContent: 'center', padding: '12px' }}>
+                <Link to="/auth/login" onClick={() => setOpen(false)} className="btn btn-ghost w-full">
                   Sign In
                 </Link>
               )}
-              <Link to="/book" onClick={() => setOpen(false)} className="btn btn-gold"
-                style={{ justifyContent: 'center', padding: '14px', textAlign: 'center', marginTop: 4 }}>
+              <Link to="/book" onClick={() => setOpen(false)} className="btn btn-gold w-full">
                 Book a Shoot
               </Link>
             </div>
           </div>
         </div>
       )}
-
-      <style>{`
-        .pwps-desktop-nav {
-          display: flex;
-          align-items: center;
-          gap: 28px;
-        }
-        .pwps-mobile-menu-btn {
-          display: none !important;
-        }
-        @media (max-width: 900px) {
-          .pwps-desktop-nav {
-            display: none !important;
-          }
-          .pwps-mobile-menu-btn {
-            display: flex !important;
-          }
-        }
-      `}</style>
     </>
   )
 }
