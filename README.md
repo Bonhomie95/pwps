@@ -45,7 +45,8 @@ npm run dev               # http://localhost:5050
 ```
 
 The seed prints a generated admin password **once** — save it. Set
-`SEED_ADMIN_PASSWORD` in `.env` first if you'd rather choose it yourself.
+`SEED_ADMIN_PASSWORD` in `.env` first if you'd rather choose it yourself. Either
+way it can be changed later from **Admin → Settings → Change password**.
 
 > Local API runs on **5050**: macOS uses ports 5000 and 5001 for AirPlay Receiver.
 
@@ -235,4 +236,5 @@ is what Render's health check uses.
 ✅ Service pricing with per-slot overrides
 ✅ Email + WhatsApp notifications on booking and inquiry
 ✅ Admin: bookings, gallery uploads, services, blog, inquiries, availability, settings
+✅ Admin: change password from Settings
 ✅ Dark luxury UI (black + gold), responsive, keyboard accessible

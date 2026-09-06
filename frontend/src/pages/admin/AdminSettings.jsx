@@ -7,6 +7,7 @@ import { Save } from 'lucide-react'
 import { adminAPI, apiErrorMessage } from '../../lib/api'
 import PageMeta from '../../components/ui/PageMeta'
 import Spinner, { PageLoader } from '../../components/ui/Spinner'
+import ChangePasswordForm from '../../components/account/ChangePasswordForm'
 
 const GROUPS = [
   {
@@ -83,49 +84,55 @@ export default function AdminSettings() {
   if (isPending) return <PageLoader label="Loading settings…" />
 
   return (
-    <form onSubmit={handleSubmit((values) => saveMutation.mutate(values))}>
-      <PageMeta title="Settings — Admin" />
+    <>
+      <form onSubmit={handleSubmit((values) => saveMutation.mutate(values))}>
+        <PageMeta title="Settings — Admin" />
 
-      <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="font-display text-3xl">Site Settings</h1>
-          {isDirty && <p className="mt-1 text-[13px] text-gold">You have unsaved changes</p>}
+        <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="font-display text-3xl">Site Settings</h1>
+            {isDirty && <p className="mt-1 text-[13px] text-gold">You have unsaved changes</p>}
+          </div>
+          <button type="submit" className="btn btn-gold btn-sm" disabled={saveMutation.isPending}>
+            {saveMutation.isPending ? (
+              <Spinner />
+            ) : (
+              <>
+                <Save size={15} /> Save Settings
+              </>
+            )}
+          </button>
+        </header>
+
+        <div className="grid max-w-2xl gap-5">
+          {GROUPS.map((group) => (
+            <section key={group.title} className="panel p-6">
+              <h2 className="font-display text-xl">{group.title}</h2>
+              {group.hint && <p className="mt-1 text-xs text-muted">{group.hint}</p>}
+
+              <div className="mt-5 grid gap-5">
+                {group.fields.map(({ key, label, type }) => (
+                  <div key={key}>
+                    <label className="input-label" htmlFor={key}>
+                      {label}
+                    </label>
+                    <input
+                      id={key}
+                      type={type ?? 'text'}
+                      {...register(key)}
+                      className="input-field"
+                    />
+                  </div>
+                ))}
+              </div>
+            </section>
+          ))}
         </div>
-        <button type="submit" className="btn btn-gold btn-sm" disabled={saveMutation.isPending}>
-          {saveMutation.isPending ? (
-            <Spinner />
-          ) : (
-            <>
-              <Save size={15} /> Save Settings
-            </>
-          )}
-        </button>
-      </header>
+      </form>
 
-      <div className="grid max-w-2xl gap-5">
-        {GROUPS.map((group) => (
-          <section key={group.title} className="panel p-6">
-            <h2 className="font-display text-xl">{group.title}</h2>
-            {group.hint && <p className="mt-1 text-xs text-muted">{group.hint}</p>}
-
-            <div className="mt-5 grid gap-5">
-              {group.fields.map(({ key, label, type }) => (
-                <div key={key}>
-                  <label className="input-label" htmlFor={key}>
-                    {label}
-                  </label>
-                  <input
-                    id={key}
-                    type={type ?? 'text'}
-                    {...register(key)}
-                    className="input-field"
-                  />
-                </div>
-              ))}
-            </div>
-          </section>
-        ))}
+      <div className="mt-5">
+        <ChangePasswordForm />
       </div>
-    </form>
+    </>
   )
 }
