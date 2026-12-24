@@ -27,8 +27,8 @@ export default function ServicesPage() {
               Our <em className="not-italic text-gold italic">Services</em>
             </h1>
             <p className="max-w-xl text-base leading-relaxed text-subtle">
-              Every session crafted with precision, passion, and artistry. Prices are starting rates —
-              your final quote depends on your requirements.
+              Every session crafted with precision, passion, and artistry. Pick a category to compare
+              its packages and book the one that suits you.
             </p>
           </motion.div>
         </div>
@@ -62,9 +62,15 @@ export default function ServicesPage() {
                       <p className="mb-0.5 text-[11px] text-muted">Starting from</p>
                       <p className="text-xl font-medium text-gold">{naira(service.basePrice)}</p>
                     </div>
-                    <Link to={`/book?service=${service.id}`} className="btn btn-gold btn-sm">
-                      Book Now <ArrowRight size={14} />
-                    </Link>
+                    {service.packages?.length ? (
+                      <Link to={`/services/${service.slug}`} className="btn btn-gold btn-sm">
+                        View Packages <ArrowRight size={14} />
+                      </Link>
+                    ) : (
+                      <Link to={`/book?service=${service.id}`} className="btn btn-gold btn-sm">
+                        Book Now <ArrowRight size={14} />
+                      </Link>
+                    )}
                   </div>
                 </motion.article>
               ))}

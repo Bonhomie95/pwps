@@ -10,11 +10,15 @@ process.env.NODE_ENV = 'test'
 process.env.FRONTEND_URL = 'http://localhost:5173'
 process.env.PORT = '5599'
 // Ignore the developer's local .env for these vars so the test is self-contained.
-for (const k of ['TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_WHATSAPP_FROM', 'ADMIN_WHATSAPP', 'SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET']) delete process.env[k]
+// Blanked, not deleted: dotenv refills a missing key from .env, and these tests would
+// then send real emails and WhatsApp messages.
+for (const k of ['TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_WHATSAPP_FROM', 'ADMIN_WHATSAPP', 'SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET']) process.env[k] = ''
 
 const { connectDB, disconnectDB } = await import('../src/config/db.js')
 const app = (await import('../src/app.js')).default
 const models = await import('../src/models/index.js')
+const { emailEnabled, whatsappEnabled, cloudinaryEnabled } = await import('../src/config/env.js')
+assert.ok(!emailEnabled && !whatsappEnabled && !cloudinaryEnabled, 'tests must never reach real services')
 const bcrypt = (await import('bcryptjs')).default
 
 await connectDB()
@@ -125,7 +129,8 @@ check('admin can create a service (slugified)', () => {
 
 // ── 5. Booking flow ──────────────────────────────────────────────────────────
 const future = new Date(Date.now() + 7 * 86400_000)
-while (future.getUTCDay() === 0) future.setUTCDate(future.getUTCDate() + 1) // avoid closed Sunday
+// Weekdays only: Sunday is closed and Saturday's short hours don't cover every slot used below.
+while ([0, 6].includes(future.getUTCDay())) future.setUTCDate(future.getUTCDate() + 1)
 const dateStr = future.toISOString().slice(0, 10)
 
 r = await call('GET', `/bookings/slots/${dateStr}`)
@@ -215,6 +220,70 @@ check('booking an overridden slot charges the override price', () => {
   assert.equal(r.status, 201)
   assert.equal(r.body.booking.totalPrice, 99000)
 })
+
+// ── 6b. Packages ─────────────────────────────────────────────────────────────
+r = await call('POST', '/services', { token: adminToken, body: { name: 'Weddings', packages: [{ name: 'Basic' }] } })
+check('a package without a price is rejected with 422', () => assert.equal(r.status, 422))
+
+r = await call('POST', '/services', { token: adminToken, body: {
+  name: 'Weddings',
+  packages: [
+    { name: 'Premium', price: 600000, editedPhotos: 150, coverageHours: 10, includes: ['Two photographers'], benefits: ['Photo book'] },
+    { name: 'Basic', price: 250000, editedPhotos: 40, outfits: null, coverageHours: null },
+  ],
+} })
+const wedding = r.body.service
+check('admin can create a service with packages, no base price needed', () => {
+  assert.equal(r.status, 201, JSON.stringify(r.body))
+  assert.deepEqual(wedding.packages.map((p) => p.name), ['Basic', 'Premium'], 'cheapest first')
+  assert.ok(wedding.packages.every((p) => p.id && p._id === undefined))
+})
+check('base price follows the cheapest package', () => assert.equal(wedding.basePrice, 250000))
+
+const [basic, premium] = wedding.packages
+r = await call('PUT', `/services/${wedding.id}`, { token: adminToken, body: { packages: [premium, { ...basic, price: 300000 }] } })
+check('editing a package keeps its id and moves the base price', () => {
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  assert.deepEqual(r.body.service.packages.map((p) => p.id), [basic.id, premium.id])
+  assert.equal(r.body.service.basePrice, 300000)
+})
+r = await call('PUT', `/services/${wedding.id}`, { token: adminToken, body: { description: 'Full day' } })
+check('an edit that omits packages leaves them alone', () => assert.equal(r.body.service.packages.length, 2))
+
+r = await call('GET', '/services/weddings')
+check('public service page returns its packages', () => assert.equal(r.body.service.packages[0].editedPhotos, 40))
+
+const packageDate = new Date(future.getTime() + 21 * 86400_000).toISOString().slice(0, 10) // same weekday
+const weddingBooking = { ...bookingBody, serviceId: wedding.id, scheduledDate: packageDate }
+r = await call('POST', '/bookings', { body: weddingBooking })
+check('a service with packages cannot be booked without one', () => assert.equal(r.status, 400))
+r = await call('POST', '/bookings', { body: { ...bookingBody, scheduledDate: packageDate, packageId: premium.id } })
+check('a package from another service is rejected', () => assert.equal(r.status, 400))
+
+await call('POST', '/availability/price-overrides', { token: adminToken, body: { date: packageDate, startTime: '13:00', price: 99000 } })
+r = await call('POST', '/bookings', { body: { ...weddingBooking, packageId: premium.id } })
+const weddingRef = r.body.booking?.bookingRef
+check('a package booking charges the package price, not the slot override', () => {
+  assert.equal(r.status, 201, JSON.stringify(r.body))
+  assert.equal(r.body.booking.totalPrice, 600000)
+})
+check('a package booking ends when its coverage does', () => assert.equal(r.body.booking.endTime, '23:00'))
+
+await call('PUT', `/services/${wedding.id}`, { token: adminToken, body: { packages: [{ ...basic, price: 1 }] } })
+r = await call('GET', `/bookings/ref/${weddingRef}`)
+check('a booking keeps the package as sold after it is deleted from the service', () => {
+  assert.equal(r.body.booking.package.name, 'Premium')
+  assert.deepEqual(r.body.booking.package.benefits, ['Photo book'])
+  assert.equal(r.body.booking.totalPrice, 600000)
+})
+
+await call('DELETE', `/services/${wedding.id}`, { token: adminToken })
+r = await call('GET', '/services/weddings')
+check('a deactivated service has no public page', () => assert.equal(r.status, 404))
+
+const { formatHour } = await import('../src/utils/date.js')
+check('formatHour handles half hours and midnight', () =>
+  assert.deepEqual([9, 14.5, 24, 25].map(formatHour), ['09:00', '14:30', '00:00', '01:00']))
 
 // ── 7. Blocked dates ─────────────────────────────────────────────────────────
 const blockedDay = new Date(Date.now() + 14 * 86400_000).toISOString().slice(0, 10)

@@ -10,8 +10,9 @@ import { addDays, format, isBefore, startOfDay } from 'date-fns'
 import toast from 'react-hot-toast'
 import { CheckCircle, ChevronLeft, ChevronRight } from 'lucide-react'
 import { apiErrorMessage, bookingAPI, serviceAPI } from '../lib/api'
-import { naira } from '../lib/format'
+import { bookingTitle, naira } from '../lib/format'
 import { useAuthStore } from '../store/authStore'
+import PackageGrid from '../components/services/PackageGrid'
 import PageMeta from '../components/ui/PageMeta'
 import Spinner from '../components/ui/Spinner'
 
@@ -23,8 +24,6 @@ const schema = z.object({
   notes: z.string().max(2000).optional(),
 })
 
-const STEPS = ['Service', 'Date & Time', 'Your Details', 'Confirm']
-
 // Each step is keyed, so changing step remounts the panel and replays this
 // entrance. Deliberately no `exit` + AnimatePresence: coordinating an exit
 // before the next panel mounts left the incoming step stuck at opacity 0.
@@ -35,7 +34,7 @@ const STEP_MOTION = {
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 export default function BookingPage() {
-  const [step, setStep] = useState(0)
+  const [step, setStep] = useState('Service')
   const [selectedService, setSelectedService] = useState(null)
   const [selectedDate, setSelectedDate] = useState(null)
   const [selectedSlot, setSelectedSlot] = useState(null)
@@ -44,6 +43,7 @@ export default function BookingPage() {
   const user = useAuthStore((s) => s.user)
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
+  const [packageId, setPackageId] = useState(() => searchParams.get('package'))
 
   const {
     register,
@@ -60,26 +60,54 @@ export default function BookingPage() {
     },
   })
 
-  const { data: servicesData } = useQuery({
+  const { data: servicesData, isPending: servicesPending } = useQuery({
     queryKey: ['services'],
     queryFn: serviceAPI.getAll,
   })
   const services = useMemo(() => servicesData?.services ?? [], [servicesData])
 
-  // "Book Now" links from the services page carry ?service=<id>; that parameter
-  // used to be ignored, dropping the visitor back on step 1 with nothing chosen.
+  // Looked up in the chosen service, so switching service drops the other one's package.
+  const packages = selectedService?.packages ?? []
+  const selectedPackage = packages.find((pkg) => pkg.id === packageId)
+
+  // Before a service is picked, count the Package step if any service would need it:
+  // the stepper then rarely changes length.
+  const hasPackageStep = selectedService
+    ? packages.length > 0
+    : services.some((service) => service.packages?.length > 0)
+  const steps = [
+    'Service',
+    ...(hasPackageStep ? ['Package'] : []),
+    'Date & Time',
+    'Your Details',
+    'Confirm',
+  ]
+  const stepIndex = steps.indexOf(step)
+
+  const goTo = (name) => {
+    setStep(name)
+    // Four packages stack tall on a phone; the shorter next step would open at its end.
+    window.scrollTo({ top: 0, behavior: 'instant' })
+  }
+  const goNext = () => goTo(steps[stepIndex + 1])
+  const goBack = () => goTo(steps[stepIndex - 1])
+
+  // Links from the services pages carry ?service=<id>, plus &package=<id> once one is
+  // chosen; start at the first step they leave open.
   const preselectedId = searchParams.get('service')
   const [resolvingPreselect, setResolvingPreselect] = useState(Boolean(preselectedId))
 
   useEffect(() => {
-    if (!resolvingPreselect || services.length === 0) return
+    if (!resolvingPreselect || servicesPending) return
     const match = services.find((service) => service.id === preselectedId)
     if (match) {
       setSelectedService(match)
-      setStep(1)
+      const needsPackage =
+        match.packages?.length > 0 && !match.packages.some((pkg) => pkg.id === packageId)
+      setStep(needsPackage ? 'Package' : 'Date & Time')
     }
     setResolvingPreselect(false)
-  }, [resolvingPreselect, preselectedId, services])
+  }, [resolvingPreselect, servicesPending, preselectedId, packageId, services])
 
   const dateKey = selectedDate ? format(selectedDate, 'yyyy-MM-dd') : null
 
@@ -100,7 +128,7 @@ export default function BookingPage() {
       // A 409 means someone else took the slot while this form was open.
       if (error?.response?.status === 409) {
         setSelectedSlot(null)
-        setStep(1)
+        goTo('Date & Time')
       }
     },
   })
@@ -115,11 +143,17 @@ export default function BookingPage() {
   const leadingBlanks = monthStart.getDay()
   const canGoBackAMonth = monthStart > new Date(today.getFullYear(), today.getMonth(), 1)
 
-  const totalPrice = selectedSlot?.priceOverride ?? selectedService?.basePrice
+  // A slot is one hour long; with hours of coverage, only its start time is true.
+  const coverageHours = selectedPackage?.coverageHours
+  const slotTime = (slot) => (coverageHours ? slot.startTime : slot.label)
+
+  const totalPrice =
+    selectedPackage?.price ?? selectedSlot?.priceOverride ?? selectedService?.basePrice
 
   const submitBooking = (values) =>
     mutation.mutate({
       serviceId: selectedService.id,
+      packageId: selectedPackage?.id,
       scheduledDate: dateKey,
       startTime: selectedSlot.startTime,
       ...values,
@@ -129,7 +163,7 @@ export default function BookingPage() {
     <div className="min-h-screen pt-25">
       <PageMeta
         title="Book a Shoot"
-        description="Reserve a one-hour session at Prince White Photography Studio in Lagos. Choose your service, pick a date and time, and confirm online."
+        description="Reserve a session at Prince White Photography Studio in Lagos. Choose your service and package, pick a date and time, and confirm online."
       />
 
       <div className="container-page max-w-4xl pb-20">
@@ -146,31 +180,30 @@ export default function BookingPage() {
 
         {/* Stepper */}
         <ol className="mb-12 flex">
-          {STEPS.map((label, index) => (
-            <li key={label} className="flex flex-1 items-center">
-              <div className="flex flex-1 flex-col items-center">
+          {steps.map((label, index) => (
+            <li key={label} className="relative flex flex-1 flex-col items-center">
+              <span
+                aria-current={index === stepIndex ? 'step' : undefined}
+                className={`flex size-8 items-center justify-center rounded-full text-[13px] font-medium transition-colors ${
+                  index <= stepIndex
+                    ? 'bg-gold text-ink'
+                    : 'border border-line-strong bg-surface-3 text-subtle'
+                }`}
+              >
+                {index < stepIndex ? <CheckCircle size={16} /> : index + 1}
+              </span>
+              <p
+                className={`mt-1.5 text-center text-[11px] leading-tight ${
+                  index <= stepIndex ? 'text-cream' : 'text-subtle'
+                }`}
+              >
+                {label}
+              </p>
+              {/* Out of the flow, so circles stay level however the labels wrap */}
+              {index < steps.length - 1 && (
                 <span
-                  aria-current={index === step ? 'step' : undefined}
-                  className={`flex size-8 items-center justify-center rounded-full text-[13px] font-medium transition-colors ${
-                    index <= step
-                      ? 'bg-gold text-ink'
-                      : 'border border-line-strong bg-surface-3 text-subtle'
-                  }`}
-                >
-                  {index < step ? <CheckCircle size={16} /> : index + 1}
-                </span>
-                <p
-                  className={`mt-1.5 text-center text-[11px] ${
-                    index <= step ? 'text-cream' : 'text-muted'
-                  }`}
-                >
-                  {label}
-                </p>
-              </div>
-              {index < STEPS.length - 1 && (
-                <span
-                  className={`h-px max-w-15 flex-1 transition-colors ${
-                    index < step ? 'bg-gold' : 'bg-line'
+                  className={`absolute left-[calc(50%+1.25rem)] right-[calc(-50%+1.25rem)] top-4 h-px transition-colors ${
+                    index < stepIndex ? 'bg-gold' : 'bg-line'
                   }`}
                 />
               )}
@@ -184,9 +217,9 @@ export default function BookingPage() {
           </div>
         ) : (
           <>
-            {/* ── STEP 0: SERVICE ── */}
-            {step === 0 && (
-              <motion.section key="step-0" {...STEP_MOTION}>
+            {/* ── SERVICE ── */}
+            {step === 'Service' && (
+              <motion.section key={step} {...STEP_MOTION}>
                 <h2 className="mb-2 font-display text-[28px]">Choose a Service</h2>
                 <p className="mb-7 text-sm text-subtle">
                   Select the type of shoot you&apos;d like to book.
@@ -222,22 +255,60 @@ export default function BookingPage() {
                 <div className="mt-8 flex justify-end">
                   <button
                     type="button"
-                    onClick={() => setStep(1)}
+                    onClick={goNext}
                     disabled={!selectedService}
                     className="btn btn-gold"
                   >
-                    Next: Date &amp; Time
+                    Next: {steps[1]}
                   </button>
                 </div>
               </motion.section>
             )}
 
-            {/* ── STEP 1: DATE & TIME ── */}
-            {step === 1 && (
-              <motion.section key="step-1" {...STEP_MOTION}>
-                <h2 className="mb-2 font-display text-[28px]">Pick a Date &amp; Time</h2>
+            {/* ── PACKAGE ── */}
+            {step === 'Package' && (
+              <motion.section key={step} {...STEP_MOTION}>
+                <h2 className="mb-2 font-display text-[28px]">Choose a Package</h2>
                 <p className="mb-7 text-sm text-subtle">
-                  Select an available date and one-hour slot. Bookings open from tomorrow.
+                  Compare the {selectedService.name} packages and pick the one that suits you.
+                </p>
+
+                <PackageGrid
+                  packages={packages}
+                  selectedId={selectedPackage?.id}
+                  action={(pkg) => (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPackageId(pkg.id)
+                        goNext()
+                      }}
+                      className={`btn w-full !px-4 ${
+                        pkg.id === selectedPackage?.id ? 'btn-gold' : 'btn-outline'
+                      }`}
+                    >
+                      {pkg.id === selectedPackage?.id ? 'Continue with' : 'Choose'} {pkg.name}
+                    </button>
+                  )}
+                />
+
+                <div className="mt-8">
+                  <button type="button" onClick={goBack} className="btn btn-ghost btn-sm">
+                    Back
+                  </button>
+                </div>
+              </motion.section>
+            )}
+
+            {/* ── DATE & TIME ── */}
+            {step === 'Date & Time' && (
+              <motion.section key={step} {...STEP_MOTION}>
+                <h2 className="mb-2 font-display text-[28px]">Pick a Date &amp; Time</h2>
+                <p className="mb-2 text-sm text-gold">
+                  {bookingTitle({ service: selectedService, package: selectedPackage })}
+                </p>
+                <p className="mb-7 text-sm text-subtle">
+                  Select an available date and start time. Bookings open from tomorrow.
                 </p>
 
                 <div className="grid gap-8 md:grid-cols-2">
@@ -351,8 +422,8 @@ export default function BookingPage() {
                                     : 'cursor-default border-surface-3 bg-surface-2 text-line-strong line-through'
                               }`}
                             >
-                              <span className="block">{slot.label}</span>
-                              {slot.priceOverride && (
+                              <span className="block">{slotTime(slot)}</span>
+                              {slot.priceOverride && !selectedPackage && (
                                 <span className="mt-0.5 block text-[11px] text-gold">
                                   {naira(slot.priceOverride)}
                                 </span>
@@ -365,12 +436,12 @@ export default function BookingPage() {
                 </div>
 
                 <div className="mt-8 flex justify-between">
-                  <button type="button" onClick={() => setStep(0)} className="btn btn-ghost btn-sm">
+                  <button type="button" onClick={goBack} className="btn btn-ghost btn-sm">
                     Back
                   </button>
                   <button
                     type="button"
-                    onClick={() => setStep(2)}
+                    onClick={goNext}
                     disabled={!selectedDate || !selectedSlot}
                     className="btn btn-gold"
                   >
@@ -380,9 +451,9 @@ export default function BookingPage() {
               </motion.section>
             )}
 
-            {/* ── STEP 2: DETAILS ── */}
-            {step === 2 && (
-              <motion.section key="step-2" {...STEP_MOTION}>
+            {/* ── YOUR DETAILS ── */}
+            {step === 'Your Details' && (
+              <motion.section key={step} {...STEP_MOTION}>
                 <h2 className="mb-2 font-display text-[28px]">Your Details</h2>
                 <p className="mb-7 text-sm text-subtle">
                   We&apos;ll use this to confirm your booking.
@@ -450,12 +521,12 @@ export default function BookingPage() {
                 </form>
 
                 <div className="mt-8 flex justify-between">
-                  <button type="button" onClick={() => setStep(1)} className="btn btn-ghost btn-sm">
+                  <button type="button" onClick={goBack} className="btn btn-ghost btn-sm">
                     Back
                   </button>
                   <button
                     type="button"
-                    onClick={handleSubmit(() => setStep(3))}
+                    onClick={handleSubmit(goNext)}
                     className="btn btn-gold"
                   >
                     Review Booking
@@ -464,9 +535,9 @@ export default function BookingPage() {
               </motion.section>
             )}
 
-            {/* ── STEP 3: CONFIRM ── */}
-            {step === 3 && (
-              <motion.section key="step-3" {...STEP_MOTION}>
+            {/* ── CONFIRM ── */}
+            {step === 'Confirm' && (
+              <motion.section key={step} {...STEP_MOTION}>
                 <h2 className="mb-2 font-display text-[28px]">Confirm Your Booking</h2>
                 <p className="mb-7 text-sm text-subtle">
                   Review and confirm. Payment is made at the studio.
@@ -481,9 +552,10 @@ export default function BookingPage() {
                   <dl className="px-6 py-5">
                     {[
                       ['Service', selectedService?.name],
+                      ...(selectedPackage ? [['Package', selectedPackage.name]] : []),
                       ['Date', selectedDate && format(selectedDate, 'EEEE, MMMM d, yyyy')],
-                      ['Time', selectedSlot?.label],
-                      ['Duration', '1 Hour'],
+                      ['Time', slotTime(selectedSlot)],
+                      coverageHours ? ['Coverage', `${coverageHours} Hours`] : ['Duration', '1 Hour'],
                       ['Amount Due', `${naira(totalPrice)} (Pay at studio)`],
                     ].map(([label, value]) => (
                       <div
@@ -509,7 +581,7 @@ export default function BookingPage() {
                 </p>
 
                 <div className="flex justify-between">
-                  <button type="button" onClick={() => setStep(2)} className="btn btn-ghost btn-sm">
+                  <button type="button" onClick={goBack} className="btn btn-ghost btn-sm">
                     Back
                   </button>
                   <button

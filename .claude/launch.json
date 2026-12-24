@@ -6,6 +6,12 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["--prefix", "frontend", "run", "dev"],
       "port": 5173
+    },
+    {
+      "name": "pwps-api-demo",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["backend/tests/dev-server.mjs"],
+      "port": 5050
     }
   ]
 }

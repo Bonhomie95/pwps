@@ -18,6 +18,7 @@ import HomePage from './pages/HomePage'
 
 const GalleryPage = lazy(() => import('./pages/GalleryPage'))
 const ServicesPage = lazy(() => import('./pages/ServicesPage'))
+const ServicePage = lazy(() => import('./pages/ServicePage'))
 const BookingPage = lazy(() => import('./pages/BookingPage'))
 const BookingConfirmPage = lazy(() => import('./pages/BookingConfirmPage'))
 const AboutPage = lazy(() => import('./pages/AboutPage'))
@@ -69,6 +70,7 @@ export default function App() {
                 {/* Legacy per-category URLs now live as tabs inside /gallery. */}
                 <Route path="gallery/:slug" element={<GalleryPage />} />
                 <Route path="services" element={<ServicesPage />} />
+                <Route path="services/:slug" element={<ServicePage />} />
                 <Route path="book" element={<BookingPage />} />
                 <Route path="booking/confirmed/:ref" element={<BookingConfirmPage />} />
                 <Route path="about" element={<AboutPage />} />

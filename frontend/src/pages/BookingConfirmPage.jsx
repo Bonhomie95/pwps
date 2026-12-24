@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
 import { ArrowRight, CheckCircle } from 'lucide-react'
 import { bookingAPI } from '../lib/api'
-import { formatBookingDate, naira } from '../lib/format'
+import { bookingTitle, formatBookingDate, naira } from '../lib/format'
 import PageMeta from '../components/ui/PageMeta'
 import { PageLoader } from '../components/ui/Spinner'
 import EmptyState from '../components/ui/EmptyState'
@@ -38,7 +38,7 @@ export default function BookingConfirmPage() {
   }
 
   const rows = [
-    ['Service', booking.service?.name],
+    ['Service', bookingTitle(booking)],
     ['Date', formatBookingDate(booking.scheduledDate)],
     ['Time', `${booking.startTime} – ${booking.endTime}`],
     ['Client', `${booking.guestFirstName} ${booking.guestLastName}`],

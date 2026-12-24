@@ -49,5 +49,8 @@ export const toDateString = (date) => date.toISOString().slice(0, 10)
 /** "13:00" -> 13. Returns NaN for malformed input. */
 export const hourOf = (time) => Number.parseInt(String(time).split(':')[0], 10)
 
-/** 13 -> "13:00" */
-export const formatHour = (hour) => `${String(hour).padStart(2, '0')}:00`
+/** 13 -> "13:00", 14.5 -> "14:30", 25 -> "01:00" */
+export const formatHour = (hour) => {
+  const minutes = Math.round((hour % 24) * 60)
+  return [Math.floor(minutes / 60), minutes % 60].map((n) => String(n).padStart(2, '0')).join(':')
+}

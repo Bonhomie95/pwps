@@ -69,8 +69,9 @@ node tests/dev-server.mjs
 ```
 
 Boots the API on 5050 against a throwaway in-memory MongoDB, pre-seeded with
-demo services, categories, placeholder images and a blog post. Credentials are
-printed on start. Nothing persists between runs.
+demo services with example packages, categories, placeholder images and a blog
+post. Credentials are printed on start. Nothing persists between runs. The demo
+package prices are made up; the real ones are entered in Admin → Services.
 
 ### Useful scripts
 
@@ -224,6 +225,13 @@ is what Render's health check uses.
 - Double bookings are prevented by a **unique partial index** on
   `(scheduledDate, startTime)` for `CONFIRMED` bookings, so two simultaneous
   requests can't both take the same slot. Cancelling frees it again.
+- **Packages** (Basic, Standard, …) live inside their service, always sorted
+  cheapest first. `POST /bookings` takes a `packageId`, required when the service
+  has packages, and the booking keeps its own copy, so later edits never change
+  past bookings.
+- A package's price replaces the base price and any slot override. Its coverage
+  hours set the end time clients see; the booking still holds only its one-hour
+  start slot.
 - `npm run seed` only inserts what's missing (`$setOnInsert`), so re-running it
   never overwrites prices or hours the studio has edited.
 
@@ -233,7 +241,9 @@ is what Render's health check uses.
 
 ✅ Public portfolio gallery with lightbox (keyboard + linkable category URLs)
 ✅ 1-hour slot booking with live availability, guest or account
-✅ Service pricing with per-slot overrides
+✅ Packages per service (price, edited pictures, outfits, coverage hours, benefits) to compare and book
+✅ Service pricing with per-slot overrides for services without packages
+✅ Animated homepage hero that ends on the first featured model photo (Admin → Gallery → star)
 ✅ Email + WhatsApp notifications on booking and inquiry
 ✅ Admin: bookings, gallery uploads, services, blog, inquiries, availability, settings
 ✅ Admin: change password from Settings

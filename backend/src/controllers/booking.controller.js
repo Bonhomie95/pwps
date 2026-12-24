@@ -20,10 +20,19 @@ const generateBookingRef = () =>
 
 // ─── CREATE BOOKING ──────────────────────────────────────────────────────────
 export const createBooking = asyncHandler(async (req, res) => {
-  const { serviceId, scheduledDate, startTime, firstName, lastName, email, phone, notes } = req.body
+  const {
+    serviceId, packageId, scheduledDate, startTime, firstName, lastName, email, phone, notes,
+  } = req.body
 
   const service = await Service.findOne({ _id: serviceId, isActive: true })
   if (!service) throw ApiError.notFound('Service not found')
+
+  const chosenPackage = packageId ? service.packages.id(packageId) : null
+  if (!chosenPackage && (packageId || service.packages.length)) {
+    throw ApiError.badRequest(
+      packageId ? 'That package is no longer available. Please choose another.' : 'Please choose a package',
+    )
+  }
 
   const bookingDate = startOfUTCDay(scheduledDate)
   if (!bookingDate) throw ApiError.badRequest('Invalid date')
@@ -43,10 +52,12 @@ export const createBooking = asyncHandler(async (req, res) => {
       `Slots are available from ${workingHours.openTime} to ${workingHours.closeTime}`,
     )
   }
-  const endTime = formatHour(startHour + 1)
+  const endTime = formatHour(startHour + (chosenPackage?.coverageHours ?? 1))
 
+  // A package costs what its card says. A slot override is one flat figure for every
+  // service, so applying it here could sell the top package for a fraction of its price.
   const override = await SlotPriceOverride.findOne({ date: bookingDate, startTime })
-  const totalPrice = override ? override.price : service.basePrice
+  const totalPrice = chosenPackage?.price ?? override?.price ?? service.basePrice
 
   // The unique partial index on (scheduledDate, startTime) for CONFIRMED bookings
   // is what actually prevents a double booking; two concurrent requests can both
@@ -63,6 +74,7 @@ export const createBooking = asyncHandler(async (req, res) => {
         guestEmail: email,
         guestPhone: phone,
         service: service._id,
+        package: chosenPackage?.toObject() ?? null,
         scheduledDate: bookingDate,
         startTime,
         endTime,

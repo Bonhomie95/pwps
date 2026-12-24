@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { CalendarDays, Clock, Mail, TrendingUp, Users } from 'lucide-react'
 import { adminAPI } from '../../lib/api'
-import { formatBookingDate, formatDate, naira } from '../../lib/format'
+import { bookingTitle, formatBookingDate, formatDate, naira } from '../../lib/format'
 import PageMeta from '../../components/ui/PageMeta'
 import { PageLoader } from '../../components/ui/Spinner'
 
@@ -125,7 +125,7 @@ export default function AdminDashboard() {
                           {booking.guestFirstName} {booking.guestLastName}
                         </td>
                         <td className="px-4 py-3 text-[13px] text-subtle">
-                          {booking.service?.name}
+                          {bookingTitle(booking)}
                         </td>
                         <td className="px-4 py-3 text-[13px] text-subtle">
                           {formatBookingDate(booking.scheduledDate, 'MMM d, yyyy')}

@@ -303,7 +303,8 @@ export default function AdminAvailability() {
         <div className="max-w-3xl">
           <p className="mb-6 text-sm text-subtle">
             Override the price for one time slot on one date — useful for peak days. Slots without
-            an override use the service&apos;s base price.
+            an override use the service&apos;s base price. Services with packages aren&apos;t
+            affected: clients always pay the price of the package they choose.
           </p>
 
           <div className="mb-6 flex flex-wrap items-end gap-3">

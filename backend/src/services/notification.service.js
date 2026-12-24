@@ -96,7 +96,9 @@ export const notifyNewBooking = async (booking) => {
     : `${booking.guestFirstName ?? ''} ${booking.guestLastName ?? ''}`.trim()
 
   const date = formatDate(booking.scheduledDate)
-  const serviceName = booking.service?.name ?? 'Photography session'
+  const serviceName = [booking.service?.name ?? 'Photography session', booking.package?.name]
+    .filter(Boolean)
+    .join(' — ')
   const time = `${booking.startTime} – ${booking.endTime}`
 
   await sendEmail({

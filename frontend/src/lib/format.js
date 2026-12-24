@@ -36,5 +36,9 @@ export const formatTime = (time) => {
   return `${hour}:00 ${suffix}`
 }
 
+/** "Wedding Photography — Premium": what was booked, with the package if there is one. */
+export const bookingTitle = (booking) =>
+  [booking.service?.name, booking.package?.name].filter(Boolean).join(' — ')
+
 export const initials = (first = '', last = '') =>
   `${first.charAt(0)}${last.charAt(0)}`.toUpperCase() || '?'

@@ -9,7 +9,9 @@ process.env.JWT_SECRET ||= 'local-dev-secret-that-is-long-enough-for-zod'
 process.env.NODE_ENV = 'development'
 process.env.FRONTEND_URL = 'http://localhost:5173,http://127.0.0.1:5173'
 process.env.PORT = '5050'
-for (const key of ['TWILIO_ACCOUNT_SID', 'SMTP_HOST', 'CLOUDINARY_CLOUD_NAME']) delete process.env[key]
+// Blanked, not deleted: dotenv refills a missing key from .env, and demo bookings would
+// then send real emails and WhatsApp messages.
+for (const key of ['TWILIO_ACCOUNT_SID', 'SMTP_HOST', 'CLOUDINARY_CLOUD_NAME']) process.env[key] = ''
 
 const { connectDB } = await import('../src/config/db.js')
 const app = (await import('../src/app.js')).default
@@ -33,17 +35,64 @@ await models.WorkingHours.create([
   { dayOfWeek: 6, isOpen: true, openTime: '10:00', closeTime: '16:00' },
 ])
 
+// Invented packages, so every page has something to show. The studio enters its real
+// ones in Admin → Services; never copy these prices into src/seed.js.
+const TIERS = ['Basic', 'Standard', 'Premium', 'Luxury']
+const EVENT = {
+  coverageHours: [4, 8, 10, 14],
+  editedPhotos: [40, 80, 150, 300],
+  includes: [
+    ['One photographer', 'Private online gallery'],
+    ['Two photographers', 'Private online gallery', 'Family portraits'],
+    ['Two photographers', 'Private online gallery', 'Family portraits', 'Highlight video'],
+    ['Three photographers', 'Private online gallery', 'Family portraits', 'Full-length film', 'Drone coverage'],
+  ],
+  benefits: [
+    [],
+    ['10 printed photos'],
+    ['20-page photo book', 'Large framed print'],
+    ['40-page photo book', 'Two large framed prints', 'Next-day preview photos'],
+  ],
+}
+const STUDIO = {
+  outfits: [1, 2, 3, 5],
+  editedPhotos: [5, 10, 20, 35],
+  includes: [
+    ['One backdrop', 'Posing guidance'],
+    ['Two backdrops', 'Posing guidance', 'Studio props'],
+    ['Any backdrop', 'Posing guidance', 'Premium props', 'Makeup artist'],
+    ['Private Jet set', 'Posing guidance', 'Premium props', 'Makeup artist', 'Stylist on set'],
+  ],
+  benefits: [
+    [],
+    ['5 printed photos'],
+    ['Large framed print', 'Behind-the-scenes clip'],
+    ['Photo book', 'Two large framed prints', 'Same-day preview photos'],
+  ],
+}
+const packagesFor = (kind, basePrice) =>
+  TIERS.map((name, i) => ({
+    name,
+    price: Math.round((basePrice * [1, 1.7, 2.8, 4.5][i]) / 5000) * 5000,
+    ...Object.fromEntries(Object.entries(kind).map(([field, values]) => [field, values[i]])),
+  }))
+
 const serviceSeed = [
-  ['Wedding Photography', 'Full wedding day coverage — ceremony, reception, and everything in between.', 250000],
-  ['Pre-Wedding Shoot', 'Romantic engagement and pre-wedding sessions in-studio or on location.', 80000],
-  ['Birthday Shoot', 'Celebrate your special day with a stunning studio session.', 50000],
-  ['Model Shoot', 'Professional model portfolios, comp cards, and test shoots.', 70000],
-  ['Private Jet Interior Shoot', 'Exclusive shoots inside our iconic private jet set with premium props.', 150000],
-  ['Fashion Editorial', 'Magazine-quality editorial shoots for brands and independent creatives.', 120000],
+  ['Wedding Photography', 'Full wedding day coverage — ceremony, reception, and everything in between.', 250000, EVENT],
+  ['Birthday Shoot', 'Celebrate your special day with a stunning studio session.', 50000, STUDIO],
+  ['Pre-Wedding Shoot', 'Romantic engagement and pre-wedding sessions in-studio or on location.', 80000, STUDIO],
+  ['Convocation Shoot', 'Mark your achievement with a professional convocation portrait session.', 45000, STUDIO],
+  ['Maternity Shoot', 'Elegant and intimate maternity sessions celebrating new life.', 55000, STUDIO],
+  ['Naming Ceremony', 'Beautifully documented naming ceremonies and family portraits.', 120000, EVENT],
+  ['Corporate & Branding', 'Executive portraits, team photos, and brand identity shoots.', 90000, STUDIO],
+  ['Model & Fashion Shoot', 'Portfolios, comp cards and magazine-quality editorials.', 70000, STUDIO],
+  // No packages on purpose: shows a service that is still booked at its base price.
+  ['Music Video & Content', 'High-end music video production and creative content creation.', 200000, null],
 ]
 await models.Service.insertMany(
-  serviceSeed.map(([name, description, basePrice], i) => ({
+  serviceSeed.map(([name, description, basePrice, kind], i) => ({
     name, slug: slug(name), description, basePrice, sortOrder: i + 1,
+    packages: kind ? packagesFor(kind, basePrice) : [],
   })),
 )
 
@@ -53,7 +102,9 @@ const categories = await models.Category.insertMany(
 )
 
 // Placeholder imagery so the gallery and homepage render like the real thing.
-const photo = (id, w = 800, h = 1000) => `https://picsum.photos/seed/${id}/${w}/${h}`
+// The home page hero reveals the first featured model photo, so that one is a portrait.
+const photo = (id, w = 800, h = 1000) =>
+  `https://picsum.photos/${id === 'model-shoots-0' ? 'id/1027' : `seed/${id}`}/${w}/${h}`
 await models.MediaItem.insertMany(
   categories.flatMap((category, ci) =>
     Array.from({ length: 6 }, (_, i) => ({

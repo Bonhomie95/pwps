@@ -1,4 +1,5 @@
 import mongoose from 'mongoose'
+import { packageSchema } from './Service.js'
 
 export const BOOKING_STATUSES = ['CONFIRMED', 'COMPLETED', 'NO_SHOW', 'CANCELLED']
 
@@ -14,6 +15,9 @@ const bookingSchema = new mongoose.Schema(
     guestPhone: { type: String, required: true, trim: true },
 
     service: { type: mongoose.Schema.Types.ObjectId, ref: 'Service', required: true, index: true },
+    // A copy, not a reference: editing or deleting the package later must not change
+    // what this client was promised. Null for services without packages.
+    package: { type: packageSchema, default: null },
 
     // Always stored at UTC midnight — see src/utils/date.js.
     scheduledDate: { type: Date, required: true, index: true },

@@ -183,3 +183,111 @@
 @utility spinner {
   @apply size-6 animate-spin rounded-full border-2 border-line border-t-gold;
 }
+
+/* ─── HERO SHOT ────────────────────────────────────────────────────────── */
+/* components/home/HeroShot.jsx. Every part runs on one clock, so percentages line up
+   across keyframes: raise 9–32, eye shuts 32–36, focus 37–50, press 51–54, flash 55.
+   Without these rules the page is already in its final state: portrait shown, no flash. */
+.hs-eye-shut,
+.hs-bulb {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hero-shot {
+    --shot: 3.4s both paused; /* the opening pose, until HeroShot adds .is-rolling */
+    --flash-at: 41% 21vw; /* the camera's flash head, for each hero layout */
+
+    @variant sm {
+      --flash-at: 56% 16vw;
+    }
+
+    @variant lg {
+      --flash-at: 67% 12vw;
+    }
+
+    &.is-rolling {
+      --shot: 3.4s both;
+    }
+
+    & .hs-photographer { animation: hs-photographer var(--shot), hs-enter 0.4s both; }
+    & .hs-cam { animation: hs-cam var(--shot); transform-origin: 262px 320px; }
+    & .hs-head { animation: hs-head var(--shot); transform-origin: 322px 430px; }
+    & .hs-eye-open { animation: hs-eye-open var(--shot); transform-origin: 358px 253px; }
+    & .hs-eye-shut { animation: hs-eye-shut var(--shot); }
+    & .hs-brow { animation: hs-brow var(--shot); }
+    & .hs-ring { animation: hs-ring var(--shot); transform-origin: 262px 320px; }
+    & .hs-iris { animation: hs-iris var(--shot); transform-origin: 262px 320px; }
+    & .hs-finger { animation: hs-finger var(--shot); }
+    & .hs-bulb { animation: hs-bulb var(--shot); }
+    & .hs-portrait { animation: hs-portrait var(--shot) ease-out; }
+    & .hs-flash {
+      animation: hs-flash var(--shot) ease-out;
+      background: radial-gradient(
+        circle at var(--flash-at),
+        #fff 16%,
+        rgb(255 246 222 / 0.85) 32%,
+        rgb(255 236 190 / 0.22) 58%,
+        transparent 90%
+      );
+    }
+  }
+}
+
+@keyframes hs-enter {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+@keyframes hs-photographer {
+  0%, 56% { visibility: visible; }
+  57%, 100% { visibility: hidden; }
+}
+@keyframes hs-cam {
+  0%, 9% { transform: translate(34px, 300px) rotate(8deg); animation-timing-function: cubic-bezier(0.5, 0, 0.15, 1); }
+  28% { transform: translate(-1px, -7px) rotate(-1deg); animation-timing-function: ease-in-out; }
+  32%, 100% { transform: none; }
+}
+@keyframes hs-head {
+  0%, 18% { transform: none; animation-timing-function: ease-in-out; }
+  31%, 100% { transform: translate(2px, 3px) rotate(-2deg); }
+}
+@keyframes hs-eye-open {
+  0%, 32% { transform: none; opacity: 1; }
+  35% { transform: scaleY(0.12); opacity: 1; }
+  35.5%, 100% { transform: scaleY(0.12); opacity: 0; }
+}
+@keyframes hs-eye-shut {
+  0%, 34.5% { opacity: 0; }
+  35.5%, 100% { opacity: 1; }
+}
+@keyframes hs-brow {
+  0%, 32% { transform: none; }
+  36%, 100% { transform: translateY(5px); }
+}
+@keyframes hs-ring {
+  0%, 37% { transform: none; animation-timing-function: ease-in-out; }
+  44% { transform: rotate(38deg); animation-timing-function: ease-in-out; }
+  50%, 100% { transform: rotate(24deg); }
+}
+@keyframes hs-iris {
+  0%, 53% { transform: none; }
+  55%, 100% { transform: scale(0.4); }
+}
+@keyframes hs-finger {
+  0%, 50% { transform: none; }
+  53.5%, 100% { transform: translateY(6px); }
+}
+@keyframes hs-bulb {
+  0%, 54% { opacity: 0; }
+  54.8%, 100% { opacity: 1; }
+}
+@keyframes hs-flash {
+  0%, 54.4% { opacity: 0; }
+  56%, 59% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes hs-portrait {
+  0%, 56% { opacity: 0; }
+  56.5% { opacity: 1; filter: brightness(2.2) saturate(0.3); transform: scale(1.06); }
+  100% { opacity: 1; filter: none; transform: none; }
+}

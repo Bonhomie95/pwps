@@ -5,6 +5,7 @@ import { motion } from 'framer-motion'
 import { ArrowRight, Camera, Play, Star } from 'lucide-react'
 import { galleryAPI, serviceAPI } from '../lib/api'
 import { naira } from '../lib/format'
+import HeroShot from '../components/home/HeroShot'
 import PageMeta from '../components/ui/PageMeta'
 
 const fadeUp = { hidden: { opacity: 0, y: 30 }, show: { opacity: 1, y: 0 } }
@@ -46,6 +47,10 @@ export default function HomePage() {
   const featured = featuredData?.media ?? []
   const services = servicesData?.services?.slice(0, 6) ?? []
 
+  // The hero ends on a featured model photo, or any featured photo if there isn't one.
+  const photos = featured.filter((item) => item.type === 'IMAGE')
+  const heroPhoto = photos.find((item) => item.category?.slug?.includes('model')) ?? photos[0]
+
   return (
     <div>
       <PageMeta description="Lagos' premier photography studio. Wedding, model, birthday, corporate and editorial shoots — plus Lagos' only private jet interior set. Book online." />
@@ -53,14 +58,11 @@ export default function HomePage() {
       {/* ── HERO ── */}
       <section className="relative flex min-h-screen items-center overflow-hidden">
         <div className="absolute inset-0 bg-[linear-gradient(135deg,#060606_0%,#0d0d0d_40%,#1a1208_100%)]" />
-        <div
-          aria-hidden="true"
-          className="absolute right-[10%] top-[20%] size-[600px] rounded-full bg-[radial-gradient(circle,rgba(212,175,55,0.08)_0%,transparent_70%)] blur-3xl"
-        />
+        <HeroShot photo={heroPhoto} />
 
-        <div className="container-page relative z-10 pb-20 pt-30">
+        <div className="container-page relative z-10 pb-20 pt-[42svh] lg:pb-12 lg:pt-30">
           <motion.div variants={stagger} initial="hidden" animate="show">
-            <motion.div variants={fadeUp} className="mb-6">
+            <motion.div variants={fadeUp} className="mb-4 lg:mb-6">
               <span className="eyebrow inline-block rounded-sm border border-gold/30 px-4 py-1.5">
                 Lagos Premier Photography Studio
               </span>
@@ -68,14 +70,19 @@ export default function HomePage() {
 
             <motion.h1
               variants={fadeUp}
-              className="display mb-6 max-w-4xl text-[clamp(3.25rem,8vw,6.875rem)]"
+              className="display mb-4 text-[clamp(2rem,10.4vw,3.25rem)] sm:text-[8vw] lg:mb-6 lg:text-[clamp(4rem,6.2vw,6rem)]"
             >
               Where Every
               <br />
-              <em className="not-italic text-gold italic">Moment</em> Becomes Art
+              <em className="not-italic text-gold italic">Moment</em>{' '}
+              <br className="hidden lg:block" />
+              Becomes Art
             </motion.h1>
 
-            <motion.p variants={fadeUp} className="mb-10 max-w-xl text-lg leading-relaxed text-subtle">
+            <motion.p
+              variants={fadeUp}
+              className="mb-7 max-w-xl leading-relaxed text-subtle sm:text-lg lg:mb-10 lg:max-w-[46%]"
+            >
               Award-winning photography studio featuring Lagos&apos; only Private Jet interior set.
               From weddings to model shoots — we craft visual stories that last forever.
             </motion.p>
@@ -91,7 +98,7 @@ export default function HomePage() {
 
             <motion.dl
               variants={fadeUp}
-              className="mt-16 flex flex-wrap gap-x-12 gap-y-8 border-t border-line pt-10"
+              className="mt-16 flex flex-wrap gap-x-12 gap-y-8 border-t border-line pt-10 lg:mt-12 lg:w-fit lg:pt-8"
             >
               {STATS.map(([value, label]) => (
                 <div key={label}>
@@ -173,7 +180,11 @@ export default function HomePage() {
                 transition={{ delay: index * 0.07 }}
               >
                 <Link
-                  to="/book"
+                  to={
+                    service.packages?.length
+                      ? `/services/${service.slug}`
+                      : `/book?service=${service.id}`
+                  }
                   className="flex h-full flex-col border border-line bg-surface px-8 py-7 transition-colors hover:border-gold hover:bg-surface-2"
                 >
                   <p className="mb-2.5 text-[11px] uppercase tracking-[0.1em] text-gold">

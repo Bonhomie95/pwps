@@ -6,13 +6,18 @@ import asyncHandler from '../utils/asyncHandler.js'
 
 const toSlug = (name) => slugify(name, { lower: true, strict: true })
 
+// Responses expose `_id` as `id`; map it back so an edited package keeps its identity
+// and booking links that point at it keep working.
+const toPackages = (packages) =>
+  packages.map(({ id, ...rest }) => (id ? { ...rest, _id: id } : rest))
+
 export const getServices = asyncHandler(async (req, res) => {
   const services = await Service.find({ isActive: true }).sort({ sortOrder: 1, name: 1 })
   res.json({ services: services.map((s) => s.toJSON()) })
 })
 
 export const getServiceBySlug = asyncHandler(async (req, res) => {
-  const service = await Service.findOne({ slug: req.params.slug })
+  const service = await Service.findOne({ slug: req.params.slug, isActive: true })
   if (!service) throw ApiError.notFound('Service not found')
   res.json({ service: service.toJSON() })
 })
@@ -23,21 +28,22 @@ export const adminGetServices = asyncHandler(async (req, res) => {
 })
 
 export const createService = asyncHandler(async (req, res) => {
-  const { name, description, basePrice, sortOrder } = req.body
+  const { name, description, basePrice, sortOrder, packages = [] } = req.body
 
   const service = await Service.create({
     name,
     slug: toSlug(name),
     description: description || null,
-    basePrice: Number(basePrice),
+    basePrice,
     sortOrder: Number(sortOrder) || 0,
+    packages: toPackages(packages),
   })
 
   res.status(201).json({ service: service.toJSON() })
 })
 
 export const updateService = asyncHandler(async (req, res) => {
-  const { name, description, basePrice, isActive, sortOrder } = req.body
+  const { name, description, basePrice, isActive, sortOrder, packages } = req.body
 
   const update = {}
   if (name !== undefined) {
@@ -48,12 +54,12 @@ export const updateService = asyncHandler(async (req, res) => {
   if (basePrice !== undefined) update.basePrice = Number(basePrice)
   if (isActive !== undefined) update.isActive = Boolean(isActive)
   if (sortOrder !== undefined) update.sortOrder = Number(sortOrder) || 0
+  if (packages !== undefined) update.packages = toPackages(packages)
 
-  const service = await Service.findByIdAndUpdate(req.params.id, update, {
-    new: true,
-    runValidators: true,
-  })
+  // Load and save rather than findByIdAndUpdate, so the basePrice hook runs.
+  const service = await Service.findById(req.params.id)
   if (!service) throw ApiError.notFound('Service not found')
+  await service.set(update).save()
 
   res.json({ service: service.toJSON() })
 })

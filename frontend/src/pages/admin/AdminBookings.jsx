@@ -4,7 +4,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import toast from 'react-hot-toast'
 import { CalendarDays } from 'lucide-react'
 import { apiErrorMessage, bookingAPI } from '../../lib/api'
-import { formatBookingDate, naira } from '../../lib/format'
+import { bookingTitle, formatBookingDate, naira } from '../../lib/format'
 import PageMeta from '../../components/ui/PageMeta'
 import { PageLoader } from '../../components/ui/Spinner'
 import EmptyState from '../../components/ui/EmptyState'
@@ -117,8 +117,8 @@ export default function AdminBookings() {
                       {booking.guestPhone}
                     </a>
                   </td>
-                  <td className="max-w-40 truncate px-4 py-3 text-[13px] text-subtle">
-                    {booking.service?.name}
+                  <td className="max-w-48 px-4 py-3 text-[13px] text-subtle">
+                    {bookingTitle(booking)}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-[13px]">
                     {formatBookingDate(booking.scheduledDate, 'MMM d, yyyy')}

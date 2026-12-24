@@ -26,6 +26,7 @@ router.post(
   optionalAuth,
   [
     body('serviceId').isMongoId().withMessage('Please choose a service'),
+    body('packageId').optional({ values: 'falsy' }).isMongoId().withMessage('Please choose a package'),
     body('scheduledDate').matches(/^\d{4}-\d{2}-\d{2}/).withMessage('Please choose a date'),
     body('startTime').matches(/^\d{2}:00$/).withMessage('Please choose a time slot'),
     body('firstName').trim().notEmpty().withMessage('First name is required'),

@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { ArrowRight, Calendar, Clock, User } from 'lucide-react'
 import { bookingAPI } from '../lib/api'
-import { formatBookingDate, naira } from '../lib/format'
+import { bookingTitle, formatBookingDate, naira } from '../lib/format'
 import { useAuthStore } from '../store/authStore'
 import PageMeta from '../components/ui/PageMeta'
 import { PageLoader } from '../components/ui/Spinner'
@@ -89,7 +89,7 @@ export default function AccountPage() {
                       className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-gold/20 bg-surface px-6 py-5"
                     >
                       <div className="min-w-0">
-                        <p className="mb-1 font-medium">{booking.service?.name}</p>
+                        <p className="mb-1 font-medium">{bookingTitle(booking)}</p>
                         <div className="flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-subtle">
                           <span className="flex items-center gap-1">
                             <Calendar size={12} aria-hidden="true" />
@@ -121,7 +121,7 @@ export default function AccountPage() {
                       className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-6 py-4 opacity-75"
                     >
                       <div>
-                        <p className="mb-0.5 text-sm">{booking.service?.name}</p>
+                        <p className="mb-0.5 text-sm">{bookingTitle(booking)}</p>
                         <p className="text-xs text-muted">
                           {formatBookingDate(booking.scheduledDate, 'MMM d, yyyy')} ·{' '}
                           {booking.startTime}
