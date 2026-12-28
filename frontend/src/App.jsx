@@ -1,5 +1,5 @@
 // src/App.jsx
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useDeferredValue } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { Toaster } from 'react-hot-toast'
@@ -7,6 +7,7 @@ import { Toaster } from 'react-hot-toast'
 import { queryClient } from './lib/queryClient'
 import { useAuthStore } from './store/authStore'
 
+import BusyGuard from './components/ui/BusyGuard'
 import ErrorBoundary from './components/ui/ErrorBoundary'
 import { PageLoader } from './components/ui/Spinner'
 import ScrollToTop from './components/layout/ScrollToTop'
@@ -61,69 +62,85 @@ function RequireAuth({ children, adminOnly = false }) {
   return children
 }
 
+/**
+ * The page on show stays up while the code of the next one is on its way. The router would
+ * do the same with its own transitions, but without telling anyone that it is waiting.
+ */
+function Pages() {
+  const location = useLocation()
+  const shown = useDeferredValue(location)
+
+  return (
+    <>
+      <BusyGuard isLoadingPage={shown !== location} />
+      <ScrollToTop pathname={shown.pathname} />
+      <Suspense fallback={<PageLoader />}>
+        <Routes location={shown}>
+          <Route element={<PublicLayout />}>
+            <Route index element={<HomePage />} />
+            <Route path="gallery" element={<GalleryPage />} />
+            {/* Legacy per-category URLs now live as tabs inside /gallery. */}
+            <Route path="gallery/:slug" element={<GalleryPage />} />
+            <Route path="services" element={<ServicesPage />} />
+            <Route path="services/:slug" element={<ServicePage />} />
+            <Route path="book" element={<BookingPage />} />
+            <Route path="booking/confirmed/:ref" element={<BookingConfirmPage />} />
+            <Route path="about" element={<AboutPage />} />
+            <Route path="blog" element={<BlogPage />} />
+            <Route path="blog/:slug" element={<BlogPostPage />} />
+            <Route path="contact" element={<ContactPage />} />
+            {/* Keyed, or moving between the two would keep the first one's open answers. */}
+            <Route path="faq" element={<StudioTextPage key="faq" page="faq" />} />
+            <Route path="policies" element={<StudioTextPage key="policies" page="policies" />} />
+            <Route path="photos/:token" element={<ClientPhotosPage />} />
+            <Route
+              path="account"
+              element={
+                <RequireAuth>
+                  <AccountPage />
+                </RequireAuth>
+              }
+            />
+            <Route path="*" element={<NotFoundPage />} />
+          </Route>
+
+          <Route path="/auth/login" element={<LoginPage />} />
+          <Route path="/auth/register" element={<RegisterPage />} />
+
+          <Route
+            path="/admin"
+            element={
+              <RequireAuth adminOnly>
+                <AdminLayout />
+              </RequireAuth>
+            }
+          >
+            <Route index element={<AdminDashboard />} />
+            <Route path="bookings" element={<AdminBookings />} />
+            <Route path="gallery" element={<AdminGallery />} />
+            <Route path="photos" element={<AdminPhotoLinks />} />
+            <Route path="photos/:id" element={<AdminPhotoLink />} />
+            <Route path="services" element={<AdminServices />} />
+            <Route path="blog" element={<AdminBlog />} />
+            <Route path="blog/new" element={<AdminBlogEditor />} />
+            <Route path="blog/edit/:id" element={<AdminBlogEditor />} />
+            <Route path="inquiries" element={<AdminInquiries />} />
+            <Route path="availability" element={<AdminAvailability />} />
+            <Route path="pages" element={<AdminPages />} />
+            <Route path="settings" element={<AdminSettings />} />
+          </Route>
+        </Routes>
+      </Suspense>
+    </>
+  )
+}
+
 export default function App() {
   return (
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
-        <BrowserRouter>
-          <ScrollToTop />
-          <Suspense fallback={<PageLoader />}>
-            <Routes>
-              <Route element={<PublicLayout />}>
-                <Route index element={<HomePage />} />
-                <Route path="gallery" element={<GalleryPage />} />
-                {/* Legacy per-category URLs now live as tabs inside /gallery. */}
-                <Route path="gallery/:slug" element={<GalleryPage />} />
-                <Route path="services" element={<ServicesPage />} />
-                <Route path="services/:slug" element={<ServicePage />} />
-                <Route path="book" element={<BookingPage />} />
-                <Route path="booking/confirmed/:ref" element={<BookingConfirmPage />} />
-                <Route path="about" element={<AboutPage />} />
-                <Route path="blog" element={<BlogPage />} />
-                <Route path="blog/:slug" element={<BlogPostPage />} />
-                <Route path="contact" element={<ContactPage />} />
-                {/* Keyed, or moving between the two would keep the first one's open answers. */}
-                <Route path="faq" element={<StudioTextPage key="faq" page="faq" />} />
-                <Route path="policies" element={<StudioTextPage key="policies" page="policies" />} />
-                <Route path="photos/:token" element={<ClientPhotosPage />} />
-                <Route
-                  path="account"
-                  element={
-                    <RequireAuth>
-                      <AccountPage />
-                    </RequireAuth>
-                  }
-                />
-                <Route path="*" element={<NotFoundPage />} />
-              </Route>
-
-              <Route path="/auth/login" element={<LoginPage />} />
-              <Route path="/auth/register" element={<RegisterPage />} />
-
-              <Route
-                path="/admin"
-                element={
-                  <RequireAuth adminOnly>
-                    <AdminLayout />
-                  </RequireAuth>
-                }
-              >
-                <Route index element={<AdminDashboard />} />
-                <Route path="bookings" element={<AdminBookings />} />
-                <Route path="gallery" element={<AdminGallery />} />
-                <Route path="photos" element={<AdminPhotoLinks />} />
-                <Route path="photos/:id" element={<AdminPhotoLink />} />
-                <Route path="services" element={<AdminServices />} />
-                <Route path="blog" element={<AdminBlog />} />
-                <Route path="blog/new" element={<AdminBlogEditor />} />
-                <Route path="blog/edit/:id" element={<AdminBlogEditor />} />
-                <Route path="inquiries" element={<AdminInquiries />} />
-                <Route path="availability" element={<AdminAvailability />} />
-                <Route path="pages" element={<AdminPages />} />
-                <Route path="settings" element={<AdminSettings />} />
-              </Route>
-            </Routes>
-          </Suspense>
+        <BrowserRouter useTransitions={false}>
+          <Pages />
         </BrowserRouter>
 
         <Toaster

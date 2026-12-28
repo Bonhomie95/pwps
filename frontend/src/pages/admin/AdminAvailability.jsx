@@ -7,7 +7,7 @@ import { Save, Trash2 } from 'lucide-react'
 import { apiErrorMessage, availabilityAPI } from '../../lib/api'
 import { formatBookingDate, formatTime, naira } from '../../lib/format'
 import PageMeta from '../../components/ui/PageMeta'
-import Spinner from '../../components/ui/Spinner'
+import Spinner, { BusySign } from '../../components/ui/Spinner'
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
@@ -28,7 +28,7 @@ export default function AdminAvailability() {
   const queryClient = useQueryClient()
 
   // ─── Working hours ─────────────────────────────────────────────────────────
-  const { data: hoursData } = useQuery({
+  const { data: hoursData, isLoading: loadingHours } = useQuery({
     queryKey: ['working-hours'],
     queryFn: availabilityAPI.getHours,
   })
@@ -57,7 +57,7 @@ export default function AdminAvailability() {
   const [blockDate, setBlockDate] = useState('')
   const [blockReason, setBlockReason] = useState('')
 
-  const { data: blockedData } = useQuery({
+  const { data: blockedData, isLoading: loadingBlocked } = useQuery({
     queryKey: ['blocked-dates'],
     queryFn: availabilityAPI.getBlocked,
   })
@@ -93,7 +93,7 @@ export default function AdminAvailability() {
   const [priceTime, setPriceTime] = useState('')
   const [priceAmount, setPriceAmount] = useState('')
 
-  const { data: overridesData } = useQuery({
+  const { data: overridesData, isLoading: loadingOverrides } = useQuery({
     queryKey: ['price-overrides', priceDate],
     queryFn: () => availabilityAPI.getPriceOverrides(priceDate),
     enabled: Boolean(priceDate),
@@ -133,6 +133,7 @@ export default function AdminAvailability() {
   return (
     <div>
       <PageMeta title="Availability — Admin" />
+      <BusySign on={loadingHours || loadingBlocked || loadingOverrides} />
 
       <h1 className="mb-6 font-display text-3xl">Availability &amp; Pricing</h1>
 

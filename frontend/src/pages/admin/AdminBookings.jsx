@@ -9,7 +9,7 @@ import { STATUS_BADGE, STATUS_LABELS } from '../../lib/bookingStatus'
 import { bookingTitle, formatBookingDate, naira, studioToday } from '../../lib/format'
 import BookingDetails from '../../components/admin/BookingDetails'
 import PageMeta from '../../components/ui/PageMeta'
-import { PageLoader } from '../../components/ui/Spinner'
+import { BusySign, PageLoader } from '../../components/ui/Spinner'
 import EmptyState from '../../components/ui/EmptyState'
 import ErrorState from '../../components/ui/ErrorState'
 
@@ -45,7 +45,7 @@ export default function AdminBookings() {
     )
   const goToDay = (step) => go({ show: format(addDays(parseISO(day), step), 'yyyy-MM-dd') })
 
-  const { data, isPending, error, refetch } = useQuery({
+  const { data, isPending, isPlaceholderData, error, refetch } = useQuery({
     queryKey: ['admin-bookings', show, status, search, page],
     queryFn: () =>
       bookingAPI.adminGetAll({
@@ -69,6 +69,7 @@ export default function AdminBookings() {
   return (
     <div>
       <PageMeta title="Bookings — Admin" />
+      <BusySign on={isPlaceholderData} />
 
       <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>

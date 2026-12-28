@@ -138,7 +138,9 @@ export default function BookingPage() {
       }
     },
     // Booked or refused, what this page knows of prices and free hours is now out of date.
-    onSettled: () => queryClient.invalidateQueries(),
+    onSettled: () => {
+      queryClient.invalidateQueries() // not returned: the action would last until all is reloaded
+    },
   })
 
   const submitBooking = (values) =>

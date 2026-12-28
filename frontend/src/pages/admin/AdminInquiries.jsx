@@ -29,8 +29,8 @@ export default function AdminInquiries() {
   })
 
   const refresh = () => {
-    queryClient.invalidateQueries({ queryKey: ['admin-inquiries'] })
     queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] })
+    return queryClient.invalidateQueries({ queryKey: ['admin-inquiries'] }) // Mark read waits for this
   }
 
   const markRead = useMutation({

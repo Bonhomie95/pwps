@@ -53,14 +53,15 @@ export default function AdminGallery() {
     queryClient.invalidateQueries({ queryKey: ['categories'] })
   }
   const refreshMedia = () => {
-    queryClient.invalidateQueries({ queryKey: ['category-media'] })
     queryClient.invalidateQueries({ queryKey: ['featured-media'] })
+    return queryClient.invalidateQueries({ queryKey: ['category-media'] }) // a star waits for this
   }
 
   // ── Upload ────────────────────────────────────────────────────────────────
   const uploading = uploadProgress !== null
 
   const handleUpload = async (files) => {
+    if (uploading) return toast.error('Please wait for the upload under way to finish')
     if (!activeCategory) return toast.error('Select a category first')
     if (!activeCategory.isActive) return toast.error('Enable this category before uploading')
     if (files.length === 0) return
@@ -189,14 +190,17 @@ export default function AdminGallery() {
       </header>
 
       {showAddCategory && (
-        <div className="mb-5 flex items-center gap-2.5 rounded-lg border border-gold bg-surface p-4">
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            addCategory.mutate(newCategoryName.trim())
+          }}
+          className="mb-5 flex items-center gap-2.5 rounded-lg border border-gold bg-surface p-4"
+        >
           <input
             value={newCategoryName}
             onChange={(event) => setNewCategoryName(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter' && newCategoryName.trim()) {
-                addCategory.mutate(newCategoryName.trim())
-              }
               if (event.key === 'Escape') setShowAddCategory(false)
             }}
             className="input-field flex-1"
@@ -205,8 +209,7 @@ export default function AdminGallery() {
             ref={newCategoryRef}
           />
           <button
-            type="button"
-            onClick={() => addCategory.mutate(newCategoryName.trim())}
+            type="submit"
             disabled={!newCategoryName.trim() || addCategory.isPending}
             className="btn btn-gold btn-sm"
           >
@@ -223,7 +226,7 @@ export default function AdminGallery() {
           >
             <X size={17} />
           </button>
-        </div>
+        </form>
       )}
 
       <div className="grid gap-5 lg:grid-cols-[14rem_1fr]">

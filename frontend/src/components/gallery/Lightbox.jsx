@@ -1,6 +1,7 @@
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
+import Spinner from '../ui/Spinner'
 
 /**
  * Fullscreen media viewer.
@@ -15,6 +16,7 @@ import { ChevronLeft, ChevronRight, X } from 'lucide-react'
  * `action`, if given, renders a control for the item on show, such as a download link.
  */
 export default function Lightbox({ items, index, onClose, onIndexChange, title, action }) {
+  const [arrived, setArrived] = useState(null) // the last picture that loaded, or failed to
   const open = index !== null && index >= 0 && items.length > 0
 
   const goPrev = useCallback(
@@ -107,6 +109,8 @@ export default function Lightbox({ items, index, onClose, onIndexChange, title, 
         </>
       )}
 
+      {current.type !== 'VIDEO' && arrived !== current.id && <Spinner className="absolute" />}
+
       <motion.div
         key={current.id}
         initial={{ scale: 0.95, opacity: 0 }}
@@ -128,6 +132,8 @@ export default function Lightbox({ items, index, onClose, onIndexChange, title, 
           <img
             src={current.url}
             alt={current.altText || current.caption || ''}
+            onLoad={() => setArrived(current.id)}
+            onError={() => setArrived(current.id)}
             className="max-h-[82vh] max-w-[88vw] rounded-md object-contain"
           />
         )}

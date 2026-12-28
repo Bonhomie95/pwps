@@ -57,6 +57,11 @@
     @apply block max-w-full;
   }
 
+  /* An iPhone takes two quick taps as "zoom in", also on a button. Pinching still zooms. */
+  a, button {
+    touch-action: manipulation;
+  }
+
   /* Visible keyboard focus everywhere, since most controls are custom-styled. */
   :focus-visible {
     @apply outline-2 outline-offset-2 outline-gold;
@@ -182,6 +187,11 @@
 /* ─── UTILITIES ────────────────────────────────────────────────────────── */
 @utility spinner {
   @apply size-6 animate-spin rounded-full border-2 border-line border-t-gold;
+}
+
+/* An action is being sent, so nothing on the page can be pressed (BusyGuard.jsx). */
+html:has([data-locks]) * {
+  cursor: progress !important;
 }
 
 /* ─── HERO SHOT ────────────────────────────────────────────────────────── */

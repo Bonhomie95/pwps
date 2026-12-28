@@ -49,9 +49,12 @@ export default api
 // ─── ENDPOINTS ───────────────────────────────────────────────────────────────
 // Each helper returns the response body directly, so callers don't repeat `.data`.
 const get = (url, config) => api.get(url, config).then((r) => r.data)
-const post = (url, body, config) => api.post(url, body, config).then((r) => r.data)
-const put = (url, body, config) => api.put(url, body, config).then((r) => r.data)
-const del = (url, config) => api.delete(url, config).then((r) => r.data)
+// An action is sent only once, so it waits out the free server's wake-up, which can take a
+// minute after a quiet spell. A read that runs out of time is tried again (queryClient.js).
+const ACTION = { timeout: 90_000 }
+const post = (url, body, config) => api.post(url, body, { ...ACTION, ...config }).then((r) => r.data)
+const put = (url, body, config) => api.put(url, body, { ...ACTION, ...config }).then((r) => r.data)
+const del = (url, config) => api.delete(url, { ...ACTION, ...config }).then((r) => r.data)
 
 export const authAPI = {
   register: (data) => post('/auth/register', data),

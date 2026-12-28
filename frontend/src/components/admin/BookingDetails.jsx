@@ -9,7 +9,6 @@ import { STATUS_LABELS } from '../../lib/bookingStatus'
 import { bookingTitle, formatBookingDate, naira, studioToday } from '../../lib/format'
 import { whatsappLink } from '../../lib/whatsapp'
 import Modal from '../ui/Modal'
-import Spinner from '../ui/Spinner'
 
 const METHODS = { TRANSFER: 'Bank transfer', CASH: 'Cash', CARD: 'Card', OTHER: 'Other' }
 const TEXT_LINK = 'inline-flex min-h-9 items-center gap-2 text-gold underline-offset-4 hover:underline'
@@ -281,7 +280,7 @@ export default function BookingDetails({ booking, onChange, onClose }) {
               Email the client a receipt
             </label>
             <button type="submit" disabled={save.isPending} className="btn btn-gold btn-sm min-h-11">
-              {save.isPending ? <Spinner /> : 'Record payment'}
+              Record payment
             </button>
           </form>
 

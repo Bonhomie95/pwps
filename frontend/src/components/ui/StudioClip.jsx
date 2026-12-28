@@ -1,4 +1,6 @@
 // src/components/ui/StudioClip.jsx
+import { useState } from 'react'
+import Spinner from './Spinner'
 
 const files = import.meta.glob('../../assets/studio/*', { eager: true, query: '?url', import: 'default' })
 
@@ -10,6 +12,8 @@ const files = import.meta.glob('../../assets/studio/*', { eager: true, query: '?
  * could use up. If that happens, serve them from Cloudinary like the gallery.
  */
 export default function StudioClip({ name, label, className }) {
+  const [isWaiting, setIsWaiting] = useState(false)
+
   // Chrome on a computer ignores a click on the picture until something has loaded. This waits
   // for the browser's own controls to act first, so it never undoes a press on their play button.
   const start = ({ currentTarget: video }) =>
@@ -19,16 +23,29 @@ export default function StudioClip({ name, label, className }) {
     })
 
   return (
-    <video
-      onClick={start}
-      src={files[`../../assets/studio/${name}.mp4`]}
-      poster={files[`../../assets/studio/${name}.webp`]}
-      aria-label={label}
-      controls
-      muted
-      playsInline
-      preload="none"
-      className={`w-full rounded-lg border border-line object-cover ${className}`}
-    />
+    <div className={`relative w-full ${className}`}>
+      <video
+        onClick={start}
+        onWaiting={() => setIsWaiting(true)}
+        onPlaying={() => setIsWaiting(false)}
+        onPause={() => setIsWaiting(false)}
+        onError={() => setIsWaiting(false)}
+        src={files[`../../assets/studio/${name}.mp4`]}
+        poster={files[`../../assets/studio/${name}.webp`]}
+        aria-label={label}
+        controls
+        muted
+        playsInline
+        preload="none"
+        className="size-full rounded-lg border border-line object-cover"
+      />
+      {/* An iPhone, and Chrome on a computer, show nothing while they fetch. No browser has a
+          button of its own at the top in the middle. */}
+      {isWaiting && (
+        <span className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded-full bg-ink/70 p-2">
+          <Spinner className="block" />
+        </span>
+      )}
+    </div>
   )
 }

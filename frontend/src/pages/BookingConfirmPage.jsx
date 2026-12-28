@@ -48,7 +48,9 @@ function MoveBooking({ booking }) {
       if (error?.response?.status === 409) setWhen(({ date }) => ({ date, slot: null }))
     },
     // Moved or refused, the booking or the calendar on screen is now out of date.
-    onSettled: () => queryClient.invalidateQueries(),
+    onSettled: () => {
+      queryClient.invalidateQueries() // not returned: the action would last until all is reloaded
+    },
   })
 
   if (!open) {

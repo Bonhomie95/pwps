@@ -7,13 +7,13 @@ import { ArrowRight, Camera } from 'lucide-react'
 import { blogAPI } from '../lib/api'
 import { formatDate } from '../lib/format'
 import PageMeta from '../components/ui/PageMeta'
-import { PageLoader } from '../components/ui/Spinner'
+import { BusySign, PageLoader } from '../components/ui/Spinner'
 import EmptyState from '../components/ui/EmptyState'
 
 export default function BlogPage() {
   const [page, setPage] = useState(1)
 
-  const { data, isPending } = useQuery({
+  const { data, isPending, isPlaceholderData } = useQuery({
     queryKey: ['blog-posts', page],
     queryFn: () => blogAPI.getPosts({ page, limit: 9 }),
     // Keep the previous page visible while the next loads, so pagination
@@ -26,6 +26,7 @@ export default function BlogPage() {
 
   return (
     <div className="pt-25">
+      <BusySign on={isPlaceholderData} />
       <PageMeta
         title="Stories & Insights"
         description="Behind-the-scenes stories, shoot breakdowns and photography tips from the Prince White Photography Studio team in Lagos."

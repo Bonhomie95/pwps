@@ -13,6 +13,8 @@ export const queryClient = new QueryClient({
         return failureCount < 2
       },
     },
-    mutations: { retry: false },
+    // Sent at once even when the device seems offline, so a press always gets an answer. The
+    // default waits for a connection without a word, and sends the action whenever it returns.
+    mutations: { retry: false, networkMode: 'always' },
   },
 })
