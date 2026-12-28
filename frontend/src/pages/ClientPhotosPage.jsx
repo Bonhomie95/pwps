@@ -51,8 +51,12 @@ function SaveBar({ photos, onClose }) {
   useEffect(() => {
     if (failed || ready || done >= total) return undefined
     let stopped = false
-    Promise.all(photos.slice(done, done + (usesShareSheet ? SHARE_AT_ONCE : 1)).map(fetchFile)).then(
-      (files) => {
+    Promise.all([
+      Promise.all(photos.slice(done, done + (usesShareSheet ? SHARE_AT_ONCE : 1)).map(fetchFile)),
+      // Chrome drops every download after the tenth in one second, and tells nobody.
+      new Promise((resolve) => setTimeout(resolve, 120)),
+    ]).then(
+      ([files]) => {
         if (stopped) return
         // The share sheet only opens straight from a tap, so the files wait for one.
         if (usesShareSheet) {
