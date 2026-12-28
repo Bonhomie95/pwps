@@ -1,10 +1,11 @@
 // src/components/layout/Footer.jsx
 import { Link } from 'react-router-dom'
 import {
-  Camera, Facebook, Instagram, Mail, MapPin, MessageCircle, Phone, Twitter,
+  Facebook, Instagram, Mail, MapPin, MessageCircle, Phone, Twitter,
 } from 'lucide-react'
 import { useStudio } from '../../lib/useStudio'
 import { whatsappLink } from '../../lib/whatsapp'
+import Logo from '../ui/Logo'
 
 const QUICK_LINKS = [
   ['/gallery', 'Portfolio'],
@@ -42,10 +43,7 @@ export default function Footer() {
         <div className="mb-12 grid gap-12 sm:grid-cols-2 lg:grid-cols-4">
           {/* Brand */}
           <div>
-            <div className="mb-4 flex items-center gap-2.5">
-              <Camera size={20} className="text-gold" aria-hidden="true" />
-              <span className="font-display text-xl">Prince White</span>
-            </div>
+            <Logo className="mb-5 h-12" />
             <p className="mb-5 text-[13px] leading-relaxed text-subtle">
               {s.studio_tagline || 'Where every moment becomes art.'} Lagos&apos; premier
               photography studio and content house.

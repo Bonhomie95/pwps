@@ -6,6 +6,7 @@ import { ArrowRight, Camera, Play, Star } from 'lucide-react'
 import { galleryAPI, serviceAPI } from '../lib/api'
 import HeroShot from '../components/home/HeroShot'
 import PageMeta from '../components/ui/PageMeta'
+import StudioClip from '../components/ui/StudioClip'
 
 const fadeUp = { hidden: { opacity: 0, y: 30 }, show: { opacity: 1, y: 0 } }
 const stagger = { show: { transition: { staggerChildren: 0.12 } } }
@@ -201,6 +202,27 @@ export default function HomePage() {
               </motion.div>
             ))}
           </div>
+        </div>
+      </section>
+
+      {/* ── INSIDE THE STUDIO ── */}
+      <section className="section pt-0 md:pt-0">
+        <div className="container-page grid items-center gap-10 lg:grid-cols-2">
+          <div>
+            <SplitHeading lead="Inside the" accent="Studio" />
+            <p className="mb-8 mt-5 max-w-md text-base leading-relaxed text-subtle">
+              Glowing walls, a frame of coloured pampas grass, a golden throne. Take a quick look
+              around before you book.
+            </p>
+            <Link to="/about" className="btn btn-outline">
+              About the Studio
+            </Link>
+          </div>
+          <StudioClip
+            name="studio-tour"
+            label="Short tour of the studio: a large softbox beside lit alcoves, a wall shaped like a sunset over clouds, a frame of pampas grass under a woven lamp, and a golden throne against red drapes"
+            className="mx-auto aspect-9/16 max-w-80"
+          />
         </div>
       </section>
 

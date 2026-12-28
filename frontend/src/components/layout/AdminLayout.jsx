@@ -6,6 +6,7 @@ import {
   LayoutDashboard, LogOut, Menu, MessageSquare, Send, Settings, Wrench, X,
 } from 'lucide-react'
 import { useAuthStore } from '../../store/authStore'
+import Logo from '../ui/Logo'
 
 const NAV_ITEMS = [
   { to: '/admin', icon: LayoutDashboard, label: 'Dashboard', end: true },
@@ -33,8 +34,11 @@ function SidebarBody({ collapsed, mobile, onCollapseToggle, onClose, user, onLog
         }`}
       >
         <div className="flex items-center gap-2">
-          <Camera size={18} className="text-gold" aria-hidden="true" />
-          {showLabels && <span className="whitespace-nowrap font-display text-[15px]">PW Studio</span>}
+          {showLabels ? (
+            <Logo className="h-7" />
+          ) : (
+            <Camera size={18} className="text-gold" aria-hidden="true" />
+          )}
         </div>
         {mobile ? (
           <button type="button" onClick={onClose} aria-label="Close menu" className="text-subtle">
@@ -141,10 +145,7 @@ export default function AdminLayout() {
 
       {/* Mobile top bar */}
       <div className="fixed inset-x-0 top-0 z-[200] flex h-14 items-center justify-between border-b border-line bg-surface px-4 md:hidden">
-        <div className="flex items-center gap-2">
-          <Camera size={18} className="text-gold" aria-hidden="true" />
-          <span className="font-display text-base">PW Studio</span>
-        </div>
+        <Logo className="h-7" />
         <button
           type="button"
           onClick={() => setMobileOpen(true)}

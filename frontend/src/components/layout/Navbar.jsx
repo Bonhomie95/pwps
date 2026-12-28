@@ -1,8 +1,9 @@
 // src/components/layout/Navbar.jsx
 import { useEffect, useState } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
-import { Camera, LogOut, Menu, User, X } from 'lucide-react'
+import { LogOut, Menu, User, X } from 'lucide-react'
 import { useAuthStore } from '../../store/authStore'
+import Logo from '../ui/Logo'
 
 const NAV_LINKS = [
   { to: '/', label: 'Home' },
@@ -49,9 +50,8 @@ export default function Navbar() {
         }`}
       >
         <div className="container-page flex h-17 items-center justify-between">
-          <Link to="/" onClick={() => setOpen(false)} className="flex shrink-0 items-center gap-2.5">
-            <Camera size={20} className="text-gold" aria-hidden="true" />
-            <span className="font-display text-lg tracking-wide">Prince White</span>
+          <Link to="/" onClick={() => setOpen(false)} className="shrink-0">
+            <Logo className="h-9" />
           </Link>
 
           {/* Desktop navigation */}

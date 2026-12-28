@@ -3,6 +3,14 @@ import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { ArrowRight, Award, Camera, Star, Users } from 'lucide-react'
 import PageMeta from '../components/ui/PageMeta'
+import StudioClip from '../components/ui/StudioClip'
+
+const SETS = [
+  ['pampas-wall', 'Pampas grass in several colours, in a lit frame under a woven lamp'],
+  ['sunset-wall', 'Wall shaped like a red sunset over clouds, outlined in light'],
+  ['alcove-wall', 'Lilac wall with lit alcoves holding gold ornaments'],
+  ['halo-wall', 'Round textured wall panel with light glowing behind it'],
+]
 
 const JET_FEATURES = [
   'Leather cabin seating',
@@ -63,8 +71,10 @@ export default function AboutPage() {
               whileInView={{ opacity: 1, x: 0 }}
               viewport={{ once: true }}
             >
-              <div className="flex aspect-4/5 items-center justify-center rounded-lg border border-line bg-surface">
-                <Camera size={60} className="text-gold/40" aria-hidden="true" />
+              <div className="grid grid-cols-2 gap-3">
+                {SETS.map(([name, label]) => (
+                  <StudioClip key={name} name={name} label={label} className="aspect-4/5" />
+                ))}
               </div>
             </motion.div>
 

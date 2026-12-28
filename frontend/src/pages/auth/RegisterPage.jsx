@@ -4,9 +4,9 @@ import { useMutation } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { motion } from 'framer-motion'
 import toast from 'react-hot-toast'
-import { Camera } from 'lucide-react'
 import { apiErrorMessage, authAPI } from '../../lib/api'
 import { useAuthStore } from '../../store/authStore'
+import Logo from '../../components/ui/Logo'
 import PageMeta from '../../components/ui/PageMeta'
 import Spinner from '../../components/ui/Spinner'
 
@@ -40,9 +40,8 @@ export default function RegisterPage() {
         className="w-full max-w-md"
       >
         <div className="mb-10 text-center">
-          <Link to="/" className="mb-8 inline-flex items-center gap-2.5">
-            <Camera size={22} className="text-gold" aria-hidden="true" />
-            <span className="font-display text-xl">Prince White</span>
+          <Link to="/" className="mb-8 inline-block">
+            <Logo className="h-14" />
           </Link>
           <h1 className="mb-2 font-display text-4xl">Create Account</h1>
           <p className="text-sm text-subtle">Book and manage your sessions easily</p>
