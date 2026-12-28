@@ -24,7 +24,7 @@ const schema = z.object({
   lastName: z.string().trim().min(1, 'Last name is required'),
   email: z.string().trim().email('Enter a valid email address'),
   phone: z.string().trim().min(7, 'Enter a valid phone number'),
-  notes: z.string().max(2000).optional(),
+  notes: z.string().max(2000, 'Please keep this to 2,000 characters').optional(),
 })
 
 const DETAIL_FIELDS = [

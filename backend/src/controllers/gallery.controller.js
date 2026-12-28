@@ -107,7 +107,7 @@ export const updateMedia = asyncHandler(async (req, res) => {
   if (sortOrder !== undefined) update.sortOrder = Number.parseInt(sortOrder, 10) || 0
 
   const media = await MediaItem.findByIdAndUpdate(req.params.id, update, {
-    new: true,
+    returnDocument: 'after',
     runValidators: true,
   })
   if (!media) throw ApiError.notFound('Media not found')
@@ -162,7 +162,7 @@ export const updateCategory = asyncHandler(async (req, res) => {
   if (sortOrder !== undefined) update.sortOrder = Number.parseInt(sortOrder, 10) || 0
 
   const category = await Category.findByIdAndUpdate(req.params.id, update, {
-    new: true,
+    returnDocument: 'after',
     runValidators: true,
   })
   if (!category) throw ApiError.notFound('Category not found')

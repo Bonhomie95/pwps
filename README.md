@@ -7,7 +7,7 @@ Full-stack booking and portfolio platform for Prince White Photography Studio, L
 | Layer     | Stack                                                              |
 | --------- | ------------------------------------------------------------------ |
 | Frontend  | React 19, Vite 6, Tailwind CSS v4, TanStack Query 5, Zustand, Framer Motion |
-| Backend   | Node 20+, Express 5, Mongoose 8                                    |
+| Backend   | Node 20.19+, Express 5, Mongoose 9                                 |
 | Database  | MongoDB (Atlas)                                                    |
 | Media     | Cloudinary                                                         |
 | Notifications | Brevo or SMTP (email) + Twilio (WhatsApp)                      |
@@ -33,7 +33,7 @@ Neither service builds the other. See [Deployment](#deployment).
 
 ## Local development
 
-You need **Node 20+** and a MongoDB connection string (Atlas is fine).
+You need **Node 20.19+** and a MongoDB connection string (Atlas is fine).
 
 ### 1. Backend
 

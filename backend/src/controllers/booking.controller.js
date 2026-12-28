@@ -294,7 +294,7 @@ export const addPayment = asyncHandler(async (req, res) => {
   const booking = await Booking.findByIdAndUpdate(
     req.params.id,
     { $push: { payments: { amount, method, note: note || null, paidAt } } },
-    { new: true, runValidators: true },
+    { returnDocument: 'after', runValidators: true },
   ).populate('service')
   if (!booking) throw ApiError.notFound('Booking not found')
 
@@ -308,7 +308,7 @@ export const removePayment = asyncHandler(async (req, res) => {
   const booking = await Booking.findByIdAndUpdate(
     req.params.id,
     { $pull: { payments: { _id: req.params.paymentId } } },
-    { new: true },
+    { returnDocument: 'after' },
   ).populate('service')
   if (!booking) throw ApiError.notFound('Booking not found')
 

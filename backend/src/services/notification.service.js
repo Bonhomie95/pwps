@@ -1,6 +1,6 @@
 // src/services/notification.service.js
 import nodemailer from 'nodemailer'
-import addressparser from 'nodemailer/lib/addressparser/index.js'
+import addressparser from 'nodemailer/lib/addressparser'
 import twilio from 'twilio'
 import { emailEnabled, env, whatsappEnabled } from '../config/env.js'
 import { SiteSetting } from '../models/index.js'

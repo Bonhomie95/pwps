@@ -23,7 +23,7 @@ export const createExtra = asyncHandler(async (req, res) => {
 
 export const updateExtra = asyncHandler(async (req, res) => {
   const extra = await Extra.findByIdAndUpdate(req.params.id, fields(req.body), {
-    new: true,
+    returnDocument: 'after',
     runValidators: true,
   })
   if (!extra) throw ApiError.notFound('Extra not found')

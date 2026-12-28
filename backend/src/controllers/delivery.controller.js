@@ -41,7 +41,7 @@ export const openDelivery = asyncHandler(async (req, res) => {
   const delivery = await Delivery.findOneAndUpdate(
     { token, failedTries: { $lt: MAX_TRIES } },
     { $inc: { failedTries: 1 }, $set: { lastTryAt: new Date() } },
-    { new: true },
+    { returnDocument: 'after' },
   )
   if (!delivery) {
     if (!(await Delivery.exists({ token }))) throw ApiError.notFound(UNKNOWN_LINK)
@@ -138,7 +138,7 @@ export const addPhoto = asyncHandler(async (req, res) => {
   const delivery = await Delivery.findByIdAndUpdate(
     req.params.id,
     { $push: { photos: photo } },
-    { new: true, runValidators: true },
+    { returnDocument: 'after', runValidators: true },
   )
   if (!delivery) throw ApiError.notFound('Gallery not found')
 

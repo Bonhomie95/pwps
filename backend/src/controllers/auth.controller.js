@@ -63,7 +63,7 @@ export const updateProfile = asyncHandler(async (req, res) => {
     Object.fromEntries(
       Object.entries({ firstName, lastName, phone }).filter(([, v]) => v !== undefined),
     ),
-    { new: true, runValidators: true },
+    { returnDocument: 'after', runValidators: true },
   )
   if (!user) throw ApiError.notFound('User not found')
 

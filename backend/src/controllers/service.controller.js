@@ -71,7 +71,7 @@ export const deleteService = asyncHandler(async (req, res) => {
   const service = await Service.findByIdAndUpdate(
     req.params.id,
     { isActive: false },
-    { new: true },
+    { returnDocument: 'after' },
   )
   if (!service) throw ApiError.notFound('Service not found')
 

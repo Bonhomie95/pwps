@@ -136,6 +136,33 @@ check('a folder is never built from a missing id', () => {
   for (const bad of ['', undefined, null, 'x', '../gallery', `${gallery.id}/..`]) assert.throws(() => deliveryFolder(bad))
 })
 
+// ── Portfolio pictures, which pass through this server ───────────────────────
+const received = []
+cloudinary.uploader.upload_stream = (options, done) => ({
+  end: (bytes) => {
+    received.push(bytes)
+    done(null, { public_id: 'pwps/gallery/one', secure_url: 'https://res.cloudinary.com/made-up-cloud/image/upload/v1/one.jpg' })
+  },
+})
+const { category } = (await call('POST', '/gallery/categories', { token, body: { name: 'Portraits' } })).body
+const picture = crypto.randomBytes(300_000)
+const sendFile = (type) => {
+  const body = new FormData()
+  body.append('categoryId', category.id)
+  body.append('file', new Blob([picture], { type }), 'picture')
+  return call('POST', '/gallery/upload', { token, raw: true, body })
+}
+r = await sendFile('image/jpeg')
+check('a portfolio picture arrives whole and joins its category', () => {
+  assert.equal(r.status, 201, JSON.stringify(r.body))
+  assert.ok(received[0].equals(picture))
+  assert.equal(r.body.mediaItem.category.id, category.id)
+})
+r = await sendFile('text/plain')
+check('any other kind of file is refused', () => {
+  assert.deepEqual([r.status, r.body.error, received.length], [400, 'Unsupported file type: text/plain', 1])
+})
+
 // More than the 300 requests that everything else is allowed in fifteen minutes.
 const many = []
 while (many.length < 320) {

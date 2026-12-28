@@ -51,7 +51,7 @@ export const markInquiryRead = asyncHandler(async (req, res) => {
   const inquiry = await Inquiry.findByIdAndUpdate(
     req.params.id,
     { isRead: req.body?.isRead === false ? false : true },
-    { new: true },
+    { returnDocument: 'after' },
   )
   if (!inquiry) throw ApiError.notFound('Inquiry not found')
 

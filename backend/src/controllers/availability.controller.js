@@ -54,7 +54,7 @@ export const addBlockedDate = asyncHandler(async (req, res) => {
   const blocked = await BlockedDate.findOneAndUpdate(
     { date },
     { $set: { reason: req.body.reason || null }, $setOnInsert: { date } },
-    { new: true, upsert: true, setDefaultsOnInsert: true },
+    { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true },
   )
 
   res.status(201).json({ blocked: blocked.toJSON() })
@@ -90,7 +90,7 @@ export const setSlotPriceOverride = asyncHandler(async (req, res) => {
   const override = await SlotPriceOverride.findOneAndUpdate(
     { date, startTime },
     { $set: { price: Number(price), note: note || null } },
-    { new: true, upsert: true, setDefaultsOnInsert: true },
+    { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true },
   )
 
   res.json({ override: override.toJSON() })
