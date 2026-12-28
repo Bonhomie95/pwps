@@ -1,67 +1,12 @@
-// Temporary end-to-end smoke test against an in-memory MongoDB replica set.
+// End-to-end smoke test of the whole API.
 import assert from 'node:assert/strict'
-import { MongoMemoryReplSet } from 'mongodb-memory-server'
+import { boot } from './setup.mjs'
 
-const replSet = await MongoMemoryReplSet.create({ replSet: { count: 1, storageEngine: 'wiredTiger' } })
-
-process.env.MONGODB_URI = replSet.getUri('pwps_test')
-process.env.JWT_SECRET = 'test-secret-that-is-definitely-long-enough-ok'
-process.env.NODE_ENV = 'test'
-process.env.FRONTEND_URL = 'http://localhost:5173'
-process.env.PORT = '5599'
-// Ignore the developer's local .env for these vars so the test is self-contained.
-// Blanked, not deleted: dotenv refills a missing key from .env, and these tests would
-// then send real emails and WhatsApp messages.
-for (const k of ['TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_WHATSAPP_FROM', 'ADMIN_WHATSAPP', 'SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET']) process.env[k] = ''
-
-const { connectDB, disconnectDB } = await import('../src/config/db.js')
-const app = (await import('../src/app.js')).default
-const models = await import('../src/models/index.js')
-const { emailEnabled, whatsappEnabled, cloudinaryEnabled } = await import('../src/config/env.js')
-assert.ok(!emailEnabled && !whatsappEnabled && !cloudinaryEnabled, 'tests must never reach real services')
-const bcrypt = (await import('bcryptjs')).default
-
-await connectDB()
-await Promise.all(
-  Object.values(models).filter((m) => typeof m?.syncIndexes === 'function').map((m) => m.syncIndexes()),
-)
-
-const server = app.listen(5599)
-const BASE = 'http://127.0.0.1:5599/api'
-
-const call = async (method, path, { body, token, raw } = {}) => {
-  const res = await fetch(`${BASE}${path}`, {
-    method,
-    headers: {
-      ...(body && !raw ? { 'Content-Type': 'application/json' } : {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: raw ? body : body ? JSON.stringify(body) : undefined,
-  })
-  const text = await res.text()
-  let json
-  try { json = JSON.parse(text) } catch { json = text }
-  return { status: res.status, body: json }
-}
-
-const results = []
-const check = (name, fn) => {
-  try { fn(); results.push(['PASS', name]) }
-  catch (err) { results.push(['FAIL', `${name} → ${err.message}`]) }
-}
+const { models, call, check, finish } = await boot()
 
 // ── Seed baseline data ───────────────────────────────────────────────────────
-await models.WorkingHours.create([
-  { dayOfWeek: 0, isOpen: false, openTime: '09:00', closeTime: '17:00' },
-  ...[1, 2, 3, 4, 5].map((d) => ({ dayOfWeek: d, isOpen: true, openTime: '09:00', closeTime: '18:00' })),
-  { dayOfWeek: 6, isOpen: true, openTime: '10:00', closeTime: '16:00' },
-])
 const service = await models.Service.create({ name: 'Model Shoot', slug: 'model-shoot', basePrice: 70000, sortOrder: 1 })
 const category = await models.Category.create({ name: 'Model Shoots', slug: 'model-shoots', sortOrder: 1 })
-await models.User.create({
-  email: 'admin@test.com', passwordHash: await bcrypt.hash('AdminPass123!', 12),
-  firstName: 'Prince', lastName: 'White', role: 'ADMIN', isVerified: true,
-})
 
 // ── 1. Health ────────────────────────────────────────────────────────────────
 let r = await call('GET', '/health')
@@ -104,7 +49,7 @@ check('client cannot reach admin dashboard (403)', () => assert.equal(r.status, 
 r = await call('GET', '/admin/dashboard', { token: adminToken })
 check('admin dashboard returns stats', () => {
   assert.equal(r.status, 200)
-  assert.equal(typeof r.body.stats.monthRevenue, 'number')
+  assert.equal(typeof r.body.stats.todayBookings, 'number')
 })
 
 // ── 4. Services & gallery ────────────────────────────────────────────────────
@@ -297,9 +242,8 @@ check('blocked date returns no slots with a reason', () => {
 
 // ── 8. Admin booking management ──────────────────────────────────────────────
 r = await call('GET', '/bookings/admin', { token: adminToken })
-// Bookings sort by (date, startTime); grab a specific one so the assertion below
-// is about a slot we actually changed.
-const target = r.body.bookings.find((b) => b.startTime === '13:00')
+// Grab a specific one, so the assertion below is about a slot we actually changed.
+const target = r.body.bookings.find((b) => b.scheduledDate.startsWith(dateStr) && b.startTime === '13:00')
 const firstBookingId = target?.id
 check('admin booking list paginates', () => {
   assert.equal(r.status, 200)
@@ -367,12 +311,4 @@ check('unknown route returns 404 JSON', () => { assert.equal(r.status, 404); ass
 r = await call('POST', '/gallery/upload', { token: adminToken })
 check('upload without a file returns 400', () => assert.equal(r.status, 400))
 
-// ── Report ───────────────────────────────────────────────────────────────────
-const failed = results.filter(([s]) => s === 'FAIL')
-for (const [status, name] of results) console.log(`${status === 'PASS' ? '  ✅' : '  ❌'} ${name}`)
-console.log(`\n${results.length - failed.length}/${results.length} passed`)
-
-server.close()
-await disconnectDB()
-await replSet.stop()
-process.exit(failed.length ? 1 : 0)
+await finish()

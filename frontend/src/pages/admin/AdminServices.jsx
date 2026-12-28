@@ -6,6 +6,7 @@ import toast from 'react-hot-toast'
 import { Edit2, Plus, Save, Trash2 } from 'lucide-react'
 import { apiErrorMessage, serviceAPI } from '../../lib/api'
 import { naira } from '../../lib/format'
+import ExtrasManager from '../../components/admin/ExtrasManager'
 import Modal from '../../components/ui/Modal'
 import ConfirmDialog from '../../components/ui/ConfirmDialog'
 import PageMeta from '../../components/ui/PageMeta'
@@ -19,6 +20,7 @@ const BLANK = {
   basePrice: '',
   sortOrder: 0,
   isActive: true,
+  isStudioShoot: true,
   packages: [],
 }
 const BLANK_PACKAGE = {
@@ -99,6 +101,7 @@ export default function AdminServices() {
       basePrice: service.basePrice,
       sortOrder: service.sortOrder,
       isActive: service.isActive,
+      isStudioShoot: service.isStudioShoot,
       packages: (service.packages ?? []).map((pkg) => ({
         ...pkg,
         includes: pkg.includes.join('\n'),
@@ -176,6 +179,7 @@ export default function AdminServices() {
                 </p>
                 <p className="mt-1 text-[13px] text-subtle">
                   {service.packages?.map((pkg) => pkg.name).join(' · ') || 'No packages yet'}
+                  {!service.isStudioShoot && ' · Not a studio shoot'}
                 </p>
               </div>
 
@@ -202,6 +206,8 @@ export default function AdminServices() {
           ))}
         </ul>
       )}
+
+      <ExtrasManager />
 
       <Modal
         open={Boolean(editing)}
@@ -380,6 +386,17 @@ export default function AdminServices() {
               <Plus size={15} /> Add package
             </button>
           </fieldset>
+
+          <label className="mb-4 flex items-start gap-2 text-sm">
+            <input type="checkbox" {...register('isStudioShoot')} className="mt-1 accent-gold" />
+            <span>
+              Studio shoot
+              <span className="block text-[13px] text-subtle">
+                Counts towards the daily limit on studio shoots. Untick it for weddings and other
+                events away from the studio.
+              </span>
+            </span>
+          </label>
 
           {!isCreating && (
             <label className="mb-6 flex items-center gap-2 text-sm">

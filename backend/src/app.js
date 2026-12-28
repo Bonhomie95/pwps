@@ -17,6 +17,8 @@ import authRoutes from './routes/auth.routes.js'
 import availabilityRoutes from './routes/availability.routes.js'
 import blogRoutes from './routes/blog.routes.js'
 import bookingRoutes from './routes/booking.routes.js'
+import deliveryRoutes from './routes/delivery.routes.js'
+import extraRoutes from './routes/extra.routes.js'
 import galleryRoutes from './routes/gallery.routes.js'
 import inquiryRoutes from './routes/inquiry.routes.js'
 import serviceRoutes from './routes/service.routes.js'
@@ -68,26 +70,38 @@ app.get('/api/health', (req, res) => {
 })
 
 // ─── RATE LIMITING ───────────────────────────────────────────────────────────
-const limiter = (windowMinutes, max, message) =>
+const limiter = (windowMinutes, max, message, options) =>
   rateLimit({
     windowMs: windowMinutes * 60 * 1000,
     max,
     standardHeaders: 'draft-7',
     legacyHeaders: false,
     message: { error: message },
+    ...options,
   })
 
 // Credential endpoints get a tight budget; reads get a generous one.
 app.use('/api/auth/login', limiter(15, 10, 'Too many attempts. Please try again in 15 minutes.'))
 app.use('/api/auth/register', limiter(60, 5, 'Too many accounts created. Please try again later.'))
-app.use('/api/inquiries', limiter(60, 10, 'Too many messages sent. Please try again later.'))
-app.use('/api', limiter(15, 300, 'Too many requests. Please slow down.'))
+// POST only: the studio reads and answers enquiries at the same address.
+app.post('/api/inquiries', limiter(60, 10, 'Too many messages sent. Please try again later.'))
+app.post('/api/bookings/ref/:ref/move', limiter(60, 10, 'Too many attempts. Please try again in an hour.'))
+app.use(
+  '/api',
+  limiter(15, 300, 'Too many requests. Please slow down.', {
+    // Uploading one client's gallery takes hundreds of small requests, and every one of
+    // these addresses already needs an admin sign-in.
+    skip: (req) => req.path.startsWith('/deliveries/admin'),
+  }),
+)
 
 // ─── ROUTES ──────────────────────────────────────────────────────────────────
 app.use('/api/auth', authRoutes)
 app.use('/api/bookings', bookingRoutes)
 app.use('/api/services', serviceRoutes)
+app.use('/api/extras', extraRoutes)
 app.use('/api/gallery', galleryRoutes)
+app.use('/api/deliveries', deliveryRoutes)
 app.use('/api/blog', blogRoutes)
 app.use('/api/inquiries', inquiryRoutes)
 app.use('/api/admin', adminRoutes)

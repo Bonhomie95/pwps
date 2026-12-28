@@ -39,8 +39,32 @@ const GROUPS = [
   {
     title: 'Booking rules',
     fields: [
-      { key: 'booking_advance_days', label: 'Minimum advance (days)', type: 'number' },
-      { key: 'booking_max_future_days', label: 'Maximum future booking (days)', type: 'number' },
+      {
+        key: 'booking_daily_studio_limit',
+        label: 'Studio shoots per day',
+        type: 'number',
+        hint: 'Blank means 5. Enter 0 for no limit. Services that are not studio shoots do not count.',
+      },
+      {
+        key: 'booking_advance_days',
+        label: 'Clients book at least this many days ahead',
+        type: 'number',
+        min: 1,
+        hint: 'Blank means 1.',
+      },
+      {
+        key: 'booking_max_future_days',
+        label: 'Clients book at most this many days ahead',
+        type: 'number',
+        hint: 'Blank or 0 for no limit. Weddings are often booked a year ahead.',
+      },
+      {
+        key: 'booking_reschedule_notice_days',
+        label: 'Clients can move a session until this many days before it',
+        type: 'number',
+        min: 1,
+        hint: 'Blank means 1. You can move a booking at any time.',
+      },
     ],
   },
 ]
@@ -111,7 +135,7 @@ export default function AdminSettings() {
               {group.hint && <p className="mt-1 text-xs text-muted">{group.hint}</p>}
 
               <div className="mt-5 grid gap-5">
-                {group.fields.map(({ key, label, type }) => (
+                {group.fields.map(({ key, label, type, hint, min = 0 }) => (
                   <div key={key}>
                     <label className="input-label" htmlFor={key}>
                       {label}
@@ -119,9 +143,16 @@ export default function AdminSettings() {
                     <input
                       id={key}
                       type={type ?? 'text'}
+                      min={type === 'number' ? min : undefined}
                       {...register(key)}
+                      aria-describedby={hint && `${key}-hint`}
                       className="input-field"
                     />
+                    {hint && (
+                      <p id={`${key}-hint`} className="mt-1.5 text-[13px] text-subtle">
+                        {hint}
+                      </p>
+                    )}
                   </div>
                 ))}
               </div>

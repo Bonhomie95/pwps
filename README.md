@@ -10,8 +10,8 @@ Full-stack booking and portfolio platform for Prince White Photography Studio, L
 | Backend   | Node 20+, Express 5, Mongoose 8                                    |
 | Database  | MongoDB (Atlas)                                                    |
 | Media     | Cloudinary                                                         |
-| Notifications | Nodemailer (email) + Twilio (WhatsApp)                         |
-| Hosting   | Vercel (frontend) · Render (backend) · Atlas (database)            |
+| Notifications | Brevo or SMTP (email) + Twilio (WhatsApp)                      |
+| Hosting   | Render (static site + API) · Atlas (database)                      |
 
 ---
 
@@ -21,9 +21,10 @@ This is a **single repository with two independently deployed apps**:
 
 ```
 pwps/
-├── frontend/          → deployed to Vercel   (vercel.json lives here)
-├── backend/           → deployed to Render   (render.yaml at the repo root)
-└── render.yaml        → Render Blueprint, pinned to rootDir: backend
+├── frontend/          → Render static site, https://www.princewhite.art
+├── backend/           → Render web service, https://pwps.onrender.com
+├── render.yaml        → Render Blueprint for the backend only
+└── .github/workflows/ → daily job that wakes the API so it sends reminders
 ```
 
 Neither service builds the other. See [Deployment](#deployment).
@@ -69,9 +70,14 @@ node tests/dev-server.mjs
 ```
 
 Boots the API on 5050 against a throwaway in-memory MongoDB, pre-seeded with
-demo services with example packages, categories, placeholder images and a blog
-post. Credentials are printed on start. Nothing persists between runs. The demo
-package prices are made up; the real ones are entered in Admin → Services.
+demo services with example packages and extras, bookings with payments, two photo
+galleries, placeholder images and a blog post. A stand-in answers instead of
+Cloudinary, and no email or WhatsApp message is sent. Credentials are printed on
+start. Nothing persists between runs. The demo prices are made up; the real ones
+are entered in Admin → Services.
+
+> `npm run dev` uses the database in `.env`. If that is the live one, use this
+> demo server to try things out.
 
 ### Useful scripts
 
@@ -79,7 +85,7 @@ package prices are made up; the real ones are entered in Admin → Services.
 | ---------- | ---------------- | ----------------------------------------------------------- |
 | `backend`  | `npm run dev`    | API with file watching                                       |
 | `backend`  | `npm run seed`   | Idempotent seed — safe to re-run, never overwrites live data |
-| `backend`  | `npm test`       | End-to-end API suite against an in-memory MongoDB            |
+| `backend`  | `npm test`       | End-to-end API suites against an in-memory MongoDB           |
 | `backend`  | `npm run lint`   | ESLint                                                       |
 | `frontend` | `npm run dev`    | Vite dev server                                              |
 | `frontend` | `npm run build`  | Production build to `dist/`                                  |
@@ -119,11 +125,11 @@ New → Blueprint → pick this repo → Apply. It creates the service with
 | Health Check   | `/api/health` |
 
 Then add the environment variables from `backend/.env.example`. The required
-ones are `MONGODB_URI`, `JWT_SECRET` and `FRONTEND_URL`; Cloudinary, SMTP and
+ones are `MONGODB_URI`, `JWT_SECRET` and `FRONTEND_URL`; Cloudinary, email and
 Twilio are optional and their features degrade gracefully when unset. Do **not**
 set `PORT` — Render injects it.
 
-Once it's live, note the URL: `https://pwps-api.onrender.com`.
+Once it's live, note the URL. The studio's is `https://pwps.onrender.com`.
 
 Seed the production database once, from the Render **Shell** tab:
 
@@ -131,21 +137,28 @@ Seed the production database once, from the Render **Shell** tab:
 npm run seed
 ```
 
-### 3. Frontend → Vercel
+### 3. Frontend → Render static site
 
-Add New → Project → import this repo, then:
+The studio's static site lives in a second Render account, apart from the API.
+New → Static Site → connect the repo, then set:
 
-| Setting            | Value      |
-| ------------------ | ---------- |
-| **Root Directory** | `frontend` |
-| Framework Preset   | Vite       |
+| Setting           | Value                          |
+| ----------------- | ------------------------------ |
+| Root Directory    | `frontend`                     |
+| Build Command     | `npm ci && npm run build`      |
+| Publish Directory | `dist`                         |
+| Rewrite           | `/*` → `/index.html`           |
+| Custom domain     | `www.princewhite.art` (the bare domain redirects to it) |
 
-Leave build/output settings alone — `frontend/vercel.json` supplies them.
+The security and cache headers are the ones listed in `frontend/vercel.json`; enter
+them under **Headers**. That file is otherwise unused: it is from the earlier
+hosting on Vercel.
 
-Add one environment variable (Production **and** Preview):
+Add the environment variables:
 
 ```
-VITE_API_URL = https://pwps-api.onrender.com/api
+VITE_API_URL = https://pwps.onrender.com/api
+NODE_VERSION = 24
 ```
 
 > The `/api` suffix matters — the client appends paths like `/services` to it.
@@ -153,30 +166,44 @@ VITE_API_URL = https://pwps-api.onrender.com/api
 
 ### 4. Point the API back at the frontend (CORS)
 
-On Render, set `FRONTEND_URL` to your Vercel domains, comma-separated:
+On the API service, set `FRONTEND_URL` to every domain the site is opened on,
+comma-separated:
 
 ```
-FRONTEND_URL=https://princewhitestudio.vercel.app,https://princewhitestudio.com
+FRONTEND_URL=https://www.princewhite.art,https://princewhite.art
 ```
 
-No trailing slashes. Any origin not in this list is rejected by CORS. To let
-Vercel preview deployments call the API too, add those URLs as well.
+No trailing slashes. Any origin not in this list is rejected by CORS.
 
 ### How the two stay out of each other's way
 
-- **Vercel** — Root Directory `frontend` scopes the build; `ignoreCommand` in
-  `frontend/vercel.json` runs `git diff --quiet HEAD^ HEAD .` and exits 0 (skip)
-  when the commit changed nothing in `frontend/`.
-- **Render** — `rootDir: backend` scopes the build, and `buildFilter.paths`
-  restricts auto-deploys to commits touching `backend/`.
+Each service has its own Root Directory, and Render only deploys a service when a
+commit touches files under it.
 
 Push once; at most one service rebuilds, and a commit touching both rebuilds both.
 
 ### Free-plan cold starts
 
 Render's free web services sleep after ~15 minutes idle and take 30–60s to wake,
-so the first page load after a quiet spell is slow. Either upgrade to a paid
-instance or ping `/api/health` on a schedule to keep it warm.
+so the first page load after a quiet spell is slow. A paid instance never sleeps.
+
+### Email on the free plan
+
+Render's free web services can't send on the SMTP ports (25, 465, 587), so `SMTP_*`
+only works there on a paid instance. On the free plan set `BREVO_API_KEY` instead:
+[Brevo](https://www.brevo.com) takes email over the web, and its free plan sends 300 a
+day. Set `EMAIL_FROM` to a sender or domain verified there.
+
+Brevo can refuse servers it doesn't recognise, and Render's address changes. So copy the
+API's ranges (Render → Connect → Outbound) into Brevo's Settings → Security →
+Authorized IPs too. A refusal shows in the API's log as `Brevo answered 401`.
+
+### Session reminders
+
+The API emails clients whose session is today or tomorrow, once each: when it starts
+and every hour while it is awake. `.github/workflows/daily-reminders.yml` wakes it at
+08:10 Lagos time, so quiet days are covered too. GitHub switches such jobs off after 60
+days without a commit; turn it on again under **Actions → Daily reminders**.
 
 ---
 
@@ -189,10 +216,12 @@ Full annotated list: `backend/.env.example` and `frontend/.env.example`.
 | `MONGODB_URI`   | backend  | ✅       | Atlas connection string, database name in the path      |
 | `JWT_SECRET`    | backend  | ✅       | 32+ characters; the server refuses to boot otherwise    |
 | `FRONTEND_URL`  | backend  | ✅       | Comma-separated allowed origins, no trailing slash      |
+| `SITE_URL`      | backend  | —        | Where links in emails lead; default `https://www.princewhite.art` |
 | `CLOUDINARY_*`  | backend  | —        | Media uploads return 503 until set                      |
-| `SMTP_*`        | backend  | —        | Emails are skipped with a warning when unset            |
+| `BREVO_API_KEY` | backend  | —        | Email over the web, used instead of `SMTP_*`            |
+| `SMTP_*`        | backend  | —        | Emails are skipped with a warning when neither is set   |
 | `TWILIO_*`      | backend  | —        | WhatsApp alerts are skipped when unset                  |
-| `VITE_API_URL`  | frontend | ✅ (prod) | e.g. `https://pwps-api.onrender.com/api`               |
+| `VITE_API_URL`  | frontend | ✅ (prod) | e.g. `https://pwps.onrender.com/api`                   |
 
 Configuration is validated with Zod at startup, so a missing or malformed value
 fails immediately with a readable message instead of surfacing mid-request.
@@ -207,13 +236,15 @@ is what Render's health check uses.
 | Area         | Public                                                          | Admin                                                            |
 | ------------ | --------------------------------------------------------------- | ---------------------------------------------------------------- |
 | Auth         | `POST /auth/register`, `POST /auth/login`                        | —                                                                |
-| Bookings     | `GET /bookings/slots/:date`, `POST /bookings`, `GET /bookings/ref/:ref` | `GET /bookings/admin`, `PUT /bookings/admin/:id/status`    |
+| Bookings     | `GET /bookings/calendar/:month`, `/bookings/slots/:date`, `POST /bookings`, `GET /bookings/ref/:ref`, `POST /bookings/ref/:ref/move` | `GET /bookings/admin`, `PUT /bookings/admin/:id/status`, `POST/DELETE /bookings/admin/:id/payments` |
+| Extras       | `GET /extras`                                                    | `GET /extras/admin/all`, `POST/PUT/DELETE /extras`               |
+| Photo links  | `GET /deliveries/open/:token`, `POST` the same with the access code | `/deliveries/admin`: gallery + photo CRUD, `POST …/:id/uploads`, `POST …/:id/email` |
 | Services     | `GET /services`, `GET /services/:slug`                           | `POST/PUT/DELETE /services`                                      |
 | Gallery      | `GET /gallery/categories`, `/gallery/featured`, `/gallery/category/:slug` | `POST /gallery/upload`, category + media CRUD            |
 | Blog         | `GET /blog`, `/blog/tags`, `/blog/:slug`                         | `GET /blog/admin/all`, `POST/PUT/DELETE /blog`                   |
 | Inquiries    | `POST /inquiries`                                                | `GET /inquiries`, `PUT /inquiries/:id/read`                      |
 | Availability | `GET /availability/hours`, `/availability/blocked`               | working hours, blocked dates, slot price overrides               |
-| Admin        | `GET /admin/public-settings`                                     | `GET /admin/dashboard`, `GET/PUT /admin/settings`                |
+| Admin        | `GET /admin/public-settings`                                     | `GET /admin/dashboard`, `/admin/performance`, `GET/PUT /admin/settings` |
 
 ---
 
@@ -232,6 +263,16 @@ is what Render's health check uses.
 - A package's price replaces the base price and any slot override. Its coverage
   hours set the end time clients see; the booking still holds only its one-hour
   start slot.
+- Bookings keep a copy of their **extras** and a list of **payments** the studio
+  records by hand. There is no online payment: the client's booking page opens
+  WhatsApp with the booking filled in, and the studio answers with its bank details.
+- At most five **studio shoots** a day (Admin → Settings). Services with "Studio shoot"
+  unticked, such as weddings, don't count. Each studio shoot takes a numbered place on
+  its day (`studioSeat`), and a second unique index keeps simultaneous bookings from
+  taking the same place.
+- **Client galleries** are Cloudinary `authenticated` uploads, so their pictures only
+  open through signed addresses, which the API gives out for the right access code. A
+  closing date shuts the link; the files stay until the gallery is deleted.
 - `npm run seed` only inserts what's missing (`$setOnInsert`), so re-running it
   never overwrites prices or hours the studio has edited.
 
@@ -240,11 +281,16 @@ is what Render's health check uses.
 ## Features
 
 ✅ Public portfolio gallery with lightbox (keyboard + linkable category URLs)
-✅ 1-hour slot booking with live availability, guest or account
+✅ 1-hour slot booking with a calendar of free and full days, guest or account
+✅ Extras while booking, and a cart with every price and the total before the client books
+✅ Payment through WhatsApp; the studio records payments and sends receipts
+✅ Clients move their own session within the studio's notice period; email reminders
+✅ Private photo galleries for clients: link + access code, closing date, downloads
+✅ FAQ and policy pages the studio writes in Admin → FAQ & policies
 ✅ Packages per service (price, edited pictures, outfits, coverage hours, benefits) to compare and book
 ✅ Service pricing with per-slot overrides for services without packages
 ✅ Animated homepage hero that ends on the first featured model photo (Admin → Gallery → star)
 ✅ Email + WhatsApp notifications on booking and inquiry
-✅ Admin: bookings, gallery uploads, services, blog, inquiries, availability, settings
+✅ Admin: daily schedule, payments, revenue, photo links, gallery uploads, services, extras, blog, inquiries, availability, settings
 ✅ Admin: change password from Settings
 ✅ Dark luxury UI (black + gold), responsive, keyboard accessible

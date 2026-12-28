@@ -1,0 +1,18 @@
+# Wakes the free Render server once a day, because it sleeps whenever nobody visits the site.
+# As it starts, it emails every client whose session is today or tomorrow.
+name: Daily reminders
+
+on:
+  schedule:
+    - cron: '10 7 * * *' # 08:10 in Lagos
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  wake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # A sleeping server takes about a minute to answer.
+      - run: curl --fail --silent --show-error --max-time 120 --retry 5 --retry-delay 15 --retry-all-errors https://pwps.onrender.com/api/health

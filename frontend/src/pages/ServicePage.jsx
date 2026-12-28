@@ -4,7 +4,6 @@ import { Link, useParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { apiErrorMessage, serviceAPI } from '../lib/api'
-import { naira } from '../lib/format'
 import PackageGrid from '../components/services/PackageGrid'
 import PageMeta from '../components/ui/PageMeta'
 import EmptyState from '../components/ui/EmptyState'
@@ -81,15 +80,9 @@ export default function ServicePage() {
             />
           </section>
         ) : (
-          <div className="flex flex-wrap items-center gap-8 border-t border-line pt-8">
-            <div>
-              <p className="mb-0.5 text-[13px] text-subtle">Starting from</p>
-              <p className="text-2xl font-medium text-gold">{naira(service.basePrice)}</p>
-            </div>
-            <Link to={`/book?service=${service.id}`} className="btn btn-gold">
-              Book Now <ArrowRight size={16} />
-            </Link>
-          </div>
+          <Link to={`/book?service=${service.id}`} className="btn btn-gold">
+            Book Now <ArrowRight size={16} />
+          </Link>
         )}
 
         <p className="mt-12 text-sm text-subtle">

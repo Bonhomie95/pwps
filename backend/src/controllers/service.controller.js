@@ -28,7 +28,7 @@ export const adminGetServices = asyncHandler(async (req, res) => {
 })
 
 export const createService = asyncHandler(async (req, res) => {
-  const { name, description, basePrice, sortOrder, packages = [] } = req.body
+  const { name, description, basePrice, sortOrder, isStudioShoot, packages = [] } = req.body
 
   const service = await Service.create({
     name,
@@ -36,6 +36,7 @@ export const createService = asyncHandler(async (req, res) => {
     description: description || null,
     basePrice,
     sortOrder: Number(sortOrder) || 0,
+    isStudioShoot,
     packages: toPackages(packages),
   })
 
@@ -43,7 +44,7 @@ export const createService = asyncHandler(async (req, res) => {
 })
 
 export const updateService = asyncHandler(async (req, res) => {
-  const { name, description, basePrice, isActive, sortOrder, packages } = req.body
+  const { name, description, basePrice, isActive, isStudioShoot, sortOrder, packages } = req.body
 
   const update = {}
   if (name !== undefined) {
@@ -53,6 +54,7 @@ export const updateService = asyncHandler(async (req, res) => {
   if (description !== undefined) update.description = description
   if (basePrice !== undefined) update.basePrice = Number(basePrice)
   if (isActive !== undefined) update.isActive = Boolean(isActive)
+  if (isStudioShoot !== undefined) update.isStudioShoot = Boolean(isStudioShoot)
   if (sortOrder !== undefined) update.sortOrder = Number(sortOrder) || 0
   if (packages !== undefined) update.packages = toPackages(packages)
 

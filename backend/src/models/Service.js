@@ -25,6 +25,8 @@ const serviceSchema = new mongoose.Schema(
     // Cheapest first. Empty = the service is booked at basePrice, as before.
     packages: { type: [packageSchema], default: [] },
     duration: { type: Number, default: 60 }, // minutes
+    // Counts towards the daily limit on studio shoots. Off for weddings and other events.
+    isStudioShoot: { type: Boolean, default: true },
     isActive: { type: Boolean, default: true, index: true },
     sortOrder: { type: Number, default: 0 },
   },

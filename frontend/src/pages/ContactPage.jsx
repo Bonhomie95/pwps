@@ -1,10 +1,12 @@
 // src/pages/ContactPage.jsx
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { motion } from 'framer-motion'
 import toast from 'react-hot-toast'
 import { Mail, MapPin, MessageCircle, Phone, Send } from 'lucide-react'
-import { adminAPI, apiErrorMessage, inquiryAPI } from '../lib/api'
+import { apiErrorMessage, inquiryAPI } from '../lib/api'
+import { useStudio } from '../lib/useStudio'
+import { whatsappLink } from '../lib/whatsapp'
 import PageMeta from '../components/ui/PageMeta'
 import Spinner from '../components/ui/Spinner'
 
@@ -21,17 +23,9 @@ export default function ContactPage() {
     formState: { errors },
   } = useForm()
 
-  const { data: settingsData } = useQuery({
-    queryKey: ['public-settings'],
-    queryFn: adminAPI.getPublicSettings,
-    staleTime: 60 * 60 * 1000,
-  })
-  const settings = settingsData?.settings ?? {}
-
-  const phone = settings.studio_phone || '+234 000 000 0000'
-  const email = settings.studio_email || 'hello@princewhitestudio.com'
-  const address = settings.studio_address || 'Lagos, Nigeria'
-  const whatsapp = (settings.studio_whatsapp || phone).replace(/\D/g, '')
+  const { whatsapp, ...studio } = useStudio()
+  const phone = studio.studio_phone
+  const email = studio.studio_email
 
   const mutation = useMutation({
     mutationFn: inquiryAPI.submit,
@@ -43,10 +37,10 @@ export default function ContactPage() {
   })
 
   const details = [
-    { icon: Phone, label: 'Phone', value: phone, href: `tel:${phone.replace(/\s/g, '')}` },
+    { icon: Phone, label: 'Phone', value: phone, href: `tel:${phone?.replace(/\s/g, '')}` },
     { icon: Mail, label: 'Email', value: email, href: `mailto:${email}` },
-    { icon: MapPin, label: 'Location', value: address, href: null },
-  ]
+    { icon: MapPin, label: 'Location', value: studio.studio_address || 'Lagos, Nigeria' },
+  ].filter(({ value }) => value)
 
   return (
     <div className="pt-25">
@@ -93,14 +87,16 @@ export default function ContactPage() {
                 ))}
               </ul>
 
-              <a
-                href={`https://wa.me/${whatsapp}`}
-                target="_blank"
-                rel="noreferrer noopener"
-                className="mt-8 inline-flex items-center gap-2.5 rounded-sm border border-whatsapp/30 bg-whatsapp/10 px-6 py-3.5 text-sm text-whatsapp transition-colors hover:bg-whatsapp/20"
-              >
-                <MessageCircle size={18} /> Chat on WhatsApp
-              </a>
+              {whatsapp && (
+                <a
+                  href={whatsappLink(whatsapp)}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="mt-8 inline-flex items-center gap-2.5 rounded-sm border border-whatsapp/30 bg-whatsapp/10 px-6 py-3.5 text-sm text-whatsapp transition-colors hover:bg-whatsapp/20"
+                >
+                  <MessageCircle size={18} /> Chat on WhatsApp
+                </a>
+              )}
             </div>
 
             {/* Inquiry form */}

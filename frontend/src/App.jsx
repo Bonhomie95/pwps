@@ -25,6 +25,8 @@ const AboutPage = lazy(() => import('./pages/AboutPage'))
 const BlogPage = lazy(() => import('./pages/BlogPage'))
 const BlogPostPage = lazy(() => import('./pages/BlogPostPage'))
 const ContactPage = lazy(() => import('./pages/ContactPage'))
+const StudioTextPage = lazy(() => import('./pages/StudioTextPage'))
+const ClientPhotosPage = lazy(() => import('./pages/ClientPhotosPage'))
 const AccountPage = lazy(() => import('./pages/AccountPage'))
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'))
 
@@ -35,11 +37,14 @@ const AdminLayout = lazy(() => import('./components/layout/AdminLayout'))
 const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'))
 const AdminBookings = lazy(() => import('./pages/admin/AdminBookings'))
 const AdminGallery = lazy(() => import('./pages/admin/AdminGallery'))
+const AdminPhotoLinks = lazy(() => import('./pages/admin/AdminPhotoLinks'))
+const AdminPhotoLink = lazy(() => import('./pages/admin/AdminPhotoLink'))
 const AdminServices = lazy(() => import('./pages/admin/AdminServices'))
 const AdminBlog = lazy(() => import('./pages/admin/AdminBlog'))
 const AdminBlogEditor = lazy(() => import('./pages/admin/AdminBlogEditor'))
 const AdminInquiries = lazy(() => import('./pages/admin/AdminInquiries'))
 const AdminAvailability = lazy(() => import('./pages/admin/AdminAvailability'))
+const AdminPages = lazy(() => import('./pages/admin/AdminPages'))
 const AdminSettings = lazy(() => import('./pages/admin/AdminSettings'))
 
 function RequireAuth({ children, adminOnly = false }) {
@@ -77,6 +82,10 @@ export default function App() {
                 <Route path="blog" element={<BlogPage />} />
                 <Route path="blog/:slug" element={<BlogPostPage />} />
                 <Route path="contact" element={<ContactPage />} />
+                {/* Keyed, or moving between the two would keep the first one's open answers. */}
+                <Route path="faq" element={<StudioTextPage key="faq" page="faq" />} />
+                <Route path="policies" element={<StudioTextPage key="policies" page="policies" />} />
+                <Route path="photos/:token" element={<ClientPhotosPage />} />
                 <Route
                   path="account"
                   element={
@@ -102,12 +111,15 @@ export default function App() {
                 <Route index element={<AdminDashboard />} />
                 <Route path="bookings" element={<AdminBookings />} />
                 <Route path="gallery" element={<AdminGallery />} />
+                <Route path="photos" element={<AdminPhotoLinks />} />
+                <Route path="photos/:id" element={<AdminPhotoLink />} />
                 <Route path="services" element={<AdminServices />} />
                 <Route path="blog" element={<AdminBlog />} />
                 <Route path="blog/new" element={<AdminBlogEditor />} />
                 <Route path="blog/edit/:id" element={<AdminBlogEditor />} />
                 <Route path="inquiries" element={<AdminInquiries />} />
                 <Route path="availability" element={<AdminAvailability />} />
+                <Route path="pages" element={<AdminPages />} />
                 <Route path="settings" element={<AdminSettings />} />
               </Route>
             </Routes>

@@ -4,7 +4,6 @@ import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { ArrowRight } from 'lucide-react'
 import { serviceAPI } from '../lib/api'
-import { naira } from '../lib/format'
 import PageMeta from '../components/ui/PageMeta'
 import { PageLoader } from '../components/ui/Spinner'
 
@@ -15,8 +14,8 @@ export default function ServicesPage() {
   return (
     <div className="pt-25">
       <PageMeta
-        title="Services & Pricing"
-        description="Wedding, pre-wedding, model, corporate, maternity, graduation and editorial photography in Lagos. See starting prices and book a session online."
+        title="Services"
+        description="Wedding, pre-wedding, model, corporate, maternity, graduation and editorial photography in Lagos. Compare packages and book a session online."
       />
 
       <section className="section-sm">
@@ -57,11 +56,7 @@ export default function ServicesPage() {
                     {service.description}
                   </p>
 
-                  <div className="flex flex-wrap items-center justify-between gap-4 border-t border-line pt-5">
-                    <div>
-                      <p className="mb-0.5 text-[11px] text-muted">Starting from</p>
-                      <p className="text-xl font-medium text-gold">{naira(service.basePrice)}</p>
-                    </div>
+                  <div className="border-t border-line pt-5">
                     {service.packages?.length ? (
                       <Link to={`/services/${service.slug}`} className="btn btn-gold btn-sm">
                         View Packages <ArrowRight size={14} />

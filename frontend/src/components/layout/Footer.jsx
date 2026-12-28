@@ -1,10 +1,10 @@
 // src/components/layout/Footer.jsx
 import { Link } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
 import {
   Camera, Facebook, Instagram, Mail, MapPin, MessageCircle, Phone, Twitter,
 } from 'lucide-react'
-import { adminAPI } from '../../lib/api'
+import { useStudio } from '../../lib/useStudio'
+import { whatsappLink } from '../../lib/whatsapp'
 
 const QUICK_LINKS = [
   ['/gallery', 'Portfolio'],
@@ -12,6 +12,8 @@ const QUICK_LINKS = [
   ['/book', 'Book a Shoot'],
   ['/about', 'About the Studio'],
   ['/blog', 'Stories'],
+  ['/faq', 'FAQ'],
+  ['/policies', 'Studio Policies'],
   ['/contact', 'Contact Us'],
 ]
 
@@ -20,25 +22,13 @@ const SERVICE_LINKS = [
   'Birthday', 'Private Jet Set', 'Fashion Editorial', 'Music & Content',
 ]
 
-/** Strip everything but digits so a display number can become a wa.me link. */
-const toWhatsAppNumber = (value = '') => value.replace(/\D/g, '')
-
 export default function Footer() {
   const year = new Date().getFullYear()
 
-  // Contact details are editable in the admin panel; they used to be hard-coded
-  // here, so changing a phone number meant a redeploy.
-  const { data } = useQuery({
-    queryKey: ['public-settings'],
-    queryFn: adminAPI.getPublicSettings,
-    staleTime: 60 * 60 * 1000,
-  })
-  const s = data?.settings ?? {}
-
-  const phone = s.studio_phone || '+234 000 000 0000'
-  const email = s.studio_email || 'hello@princewhitestudio.com'
+  const s = useStudio()
+  const phone = s.studio_phone
+  const email = s.studio_email
   const address = s.studio_address || 'Lagos, Nigeria'
-  const whatsapp = toWhatsAppNumber(s.studio_whatsapp || phone)
 
   const socials = [
     { icon: Instagram, href: s.studio_instagram, label: 'Instagram' },
@@ -102,27 +92,31 @@ export default function Footer() {
           <div>
             <p className="eyebrow mb-5">Contact</p>
             <ul className="space-y-3">
-              <li className="flex items-start gap-2.5">
-                <Phone size={14} className="mt-0.5 shrink-0 text-gold" aria-hidden="true" />
-                <a href={`tel:${phone.replace(/\s/g, '')}`} className="link-muted text-[13px]">
-                  {phone}
-                </a>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <Mail size={14} className="mt-0.5 shrink-0 text-gold" aria-hidden="true" />
-                <a href={`mailto:${email}`} className="link-muted break-all text-[13px]">
-                  {email}
-                </a>
-              </li>
+              {phone && (
+                <li className="flex items-start gap-2.5">
+                  <Phone size={14} className="mt-0.5 shrink-0 text-gold" aria-hidden="true" />
+                  <a href={`tel:${phone.replace(/\s/g, '')}`} className="link-muted text-[13px]">
+                    {phone}
+                  </a>
+                </li>
+              )}
+              {email && (
+                <li className="flex items-start gap-2.5">
+                  <Mail size={14} className="mt-0.5 shrink-0 text-gold" aria-hidden="true" />
+                  <a href={`mailto:${email}`} className="link-muted break-all text-[13px]">
+                    {email}
+                  </a>
+                </li>
+              )}
               <li className="flex items-start gap-2.5">
                 <MapPin size={14} className="mt-0.5 shrink-0 text-gold" aria-hidden="true" />
                 <span className="text-[13px] text-subtle">{address}</span>
               </li>
             </ul>
 
-            {whatsapp && (
+            {s.whatsapp && (
               <a
-                href={`https://wa.me/${whatsapp}`}
+                href={whatsappLink(s.whatsapp)}
                 target="_blank"
                 rel="noreferrer noopener"
                 className="mt-4 inline-flex items-center gap-2 rounded-sm border border-whatsapp/30 px-4 py-2 text-[13px] text-whatsapp transition-colors hover:bg-whatsapp/10"

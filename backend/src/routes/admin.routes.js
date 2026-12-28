@@ -1,6 +1,8 @@
 // src/routes/admin.routes.js
 import { Router } from 'express'
-import { getDashboardStats, getPublicSettings, getSettings, updateSettings } from '../controllers/admin.controller.js'
+import {
+  getDashboardStats, getPerformance, getPublicSettings, getSettings, updateSettings,
+} from '../controllers/admin.controller.js'
 import { authenticate, requireAdmin } from '../middleware/auth.middleware.js'
 
 const router = Router()
@@ -9,6 +11,7 @@ const router = Router()
 router.get('/public-settings', getPublicSettings)
 
 router.get('/dashboard', authenticate, requireAdmin, getDashboardStats)
+router.get('/performance', authenticate, requireAdmin, getPerformance)
 router.get('/settings', authenticate, requireAdmin, getSettings)
 router.put('/settings', authenticate, requireAdmin, updateSettings)
 

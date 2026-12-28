@@ -1,7 +1,8 @@
 // src/server.js — process entry point: connect, listen, shut down cleanly.
 import app from './app.js'
 import { connectDB, disconnectDB } from './config/db.js'
-import { env } from './config/env.js'
+import { emailEnabled, env, isProd } from './config/env.js'
+import { startReminders } from './services/reminder.service.js'
 
 const start = async () => {
   // Connect before listening so the first request never races the connection.
@@ -12,6 +13,10 @@ const start = async () => {
     console.log(`   Listening on port ${env.PORT}`)
     console.log(`   Environment: ${env.NODE_ENV}\n`)
   })
+
+  // Production only: a developer's .env can point at the live database, and a laptop
+  // must never email the studio's clients.
+  if (isProd && emailEnabled) startReminders()
 
   // Render sends SIGTERM on deploy and on scale-down; finish in-flight requests
   // and close the DB connection instead of dropping them.

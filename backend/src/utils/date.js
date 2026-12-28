@@ -30,8 +30,11 @@ export const startOfUTCDay = (value) => {
   return new Date(Date.UTC(parsed.getUTCFullYear(), parsed.getUTCMonth(), parsed.getUTCDate()))
 }
 
-/** Today at UTC midnight. */
-export const todayUTC = () => startOfUTCDay(new Date())
+// Lagos is one hour ahead of UTC all year; Nigeria has no daylight saving.
+const STUDIO_OFFSET_MS = 60 * 60 * 1000
+
+/** Today in Lagos, as UTC midnight like every stored date. */
+export const studioToday = () => startOfUTCDay(new Date(Date.now() + STUDIO_OFFSET_MS))
 
 /** The UTC day after `date`. */
 export const addUTCDays = (date, days) => {
@@ -54,3 +57,7 @@ export const formatHour = (hour) => {
   const minutes = Math.round((hour % 24) * 60)
   return [Math.floor(minutes / 60), minutes % 60].map((n) => String(n).padStart(2, '0')).join(':')
 }
+
+/** The moment a stored date and start time stand for, e.g. 13:00 in Lagos. */
+export const sessionStart = (date, startTime) =>
+  new Date(date.getTime() + hourOf(startTime) * 60 * 60 * 1000 - STUDIO_OFFSET_MS)

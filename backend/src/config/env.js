@@ -19,6 +19,8 @@ const schema = z.object({
   CLOUDINARY_API_KEY: z.string().optional(),
   CLOUDINARY_API_SECRET: z.string().optional(),
 
+  // Used instead of SMTP when set. Render's free plan blocks the mail ports.
+  BREVO_API_KEY: z.string().optional(),
   SMTP_HOST: z.string().optional(),
   SMTP_PORT: z.coerce.number().int().positive().default(587),
   SMTP_USER: z.string().optional(),
@@ -31,6 +33,9 @@ const schema = z.object({
   TWILIO_WHATSAPP_FROM: z.string().optional(),
   ADMIN_WHATSAPP: z.string().optional(),
 
+  // Where links in emails and messages point.
+  SITE_URL: z.string().url().default('https://www.princewhite.art').transform((url) => url.replace(/\/$/, '')),
+  // Only used until a phone number is saved in Admin → Settings.
   STUDIO_PHONE: z.string().default('+234 000 000 0000'),
 
   // Seed credentials — never hard-code these in the repo.
@@ -59,7 +64,9 @@ export const cloudinaryEnabled = Boolean(
   env.CLOUDINARY_CLOUD_NAME && env.CLOUDINARY_API_KEY && env.CLOUDINARY_API_SECRET,
 )
 
-export const emailEnabled = Boolean(env.SMTP_HOST && env.SMTP_USER && env.SMTP_PASS)
+export const emailEnabled = Boolean(
+  env.BREVO_API_KEY || (env.SMTP_HOST && env.SMTP_USER && env.SMTP_PASS),
+)
 
 // Twilio throws at construction time on a malformed SID, which would take the
 // whole API down at boot. A placeholder value is treated as "not configured".

@@ -5,17 +5,11 @@ import { motion } from 'framer-motion'
 import { ArrowRight, Calendar, Clock, User } from 'lucide-react'
 import { bookingAPI } from '../lib/api'
 import { bookingTitle, formatBookingDate, naira } from '../lib/format'
+import { STATUS_BADGE, STATUS_LABELS } from '../lib/bookingStatus'
 import { useAuthStore } from '../store/authStore'
 import PageMeta from '../components/ui/PageMeta'
 import { PageLoader } from '../components/ui/Spinner'
 import EmptyState from '../components/ui/EmptyState'
-
-const STATUS_BADGE = {
-  CONFIRMED: 'badge-green',
-  COMPLETED: 'badge-gold',
-  NO_SHOW: 'badge-grey',
-  CANCELLED: 'badge-red',
-}
 
 export default function AccountPage() {
   const user = useAuthStore((s) => s.user)
@@ -101,9 +95,23 @@ export default function AccountPage() {
                           </span>
                         </div>
                       </div>
-                      <div className="text-right">
-                        <p className="mb-1.5 font-medium text-gold">{naira(booking.totalPrice)}</p>
-                        <span className="badge badge-green !text-[10px]">Confirmed</span>
+                      <div className="flex flex-wrap items-center gap-x-6 gap-y-3 sm:justify-end">
+                        <div className="sm:text-right">
+                          <p className="font-medium text-gold">{naira(booking.totalPrice)}</p>
+                          <p className="text-xs text-subtle">
+                            {booking.amountPaid >= booking.totalPrice
+                              ? 'Fully paid'
+                              : booking.amountPaid > 0
+                                ? `${naira(booking.totalPrice - booking.amountPaid)} left to pay`
+                                : 'Your payment confirms it'}
+                          </p>
+                        </div>
+                        <Link
+                          to={`/booking/confirmed/${booking.bookingRef}`}
+                          className="btn btn-outline btn-sm min-h-11"
+                        >
+                          {booking.canMove ? 'Pay or move' : 'Open'}
+                        </Link>
                       </div>
                     </li>
                   ))}
@@ -128,7 +136,7 @@ export default function AccountPage() {
                         </p>
                       </div>
                       <span className={`badge ${STATUS_BADGE[booking.status] ?? 'badge-grey'} !text-[10px]`}>
-                        {booking.status.replace('_', ' ')}
+                        {STATUS_LABELS[booking.status]}
                       </span>
                     </li>
                   ))}

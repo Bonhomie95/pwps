@@ -2,19 +2,21 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
-  CalendarDays, Camera, ChevronLeft, ChevronRight, Clock, FileText, Images,
-  LayoutDashboard, LogOut, Menu, MessageSquare, Settings, Wrench, X,
+  CalendarDays, Camera, ChevronLeft, ChevronRight, CircleHelp, Clock, FileText, Images,
+  LayoutDashboard, LogOut, Menu, MessageSquare, Send, Settings, Wrench, X,
 } from 'lucide-react'
 import { useAuthStore } from '../../store/authStore'
 
 const NAV_ITEMS = [
   { to: '/admin', icon: LayoutDashboard, label: 'Dashboard', end: true },
   { to: '/admin/bookings', icon: CalendarDays, label: 'Bookings' },
+  { to: '/admin/photos', icon: Send, label: 'Photo links' },
   { to: '/admin/gallery', icon: Images, label: 'Gallery' },
   { to: '/admin/services', icon: Wrench, label: 'Services' },
   { to: '/admin/blog', icon: FileText, label: 'Blog' },
   { to: '/admin/inquiries', icon: MessageSquare, label: 'Inquiries' },
   { to: '/admin/availability', icon: Clock, label: 'Availability' },
+  { to: '/admin/pages', icon: CircleHelp, label: 'FAQ & policies' },
   { to: '/admin/settings', icon: Settings, label: 'Settings' },
 ]
 

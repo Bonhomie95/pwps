@@ -1,8 +1,8 @@
 # Render Blueprint — https://render.com/docs/blueprint-spec
 #
-# Deploys ONLY the backend. The frontend lives in the same repository but is
-# deployed by Vercel; `rootDir` and `buildFilter` below keep the two independent,
-# so a commit that only touches frontend/ never rebuilds this service.
+# Deploys ONLY the backend. The frontend lives in the same repository but is a
+# separate Render static site (see README); `rootDir` and `buildFilter` below keep
+# the two independent, so a commit that only touches frontend/ never rebuilds this.
 services:
   - type: web
     name: pwps-api
@@ -37,13 +37,15 @@ services:
       #    never overwrites them and secrets stay out of the repository) ──
       - key: MONGODB_URI
         sync: false
-      - key: FRONTEND_URL # comma-separated; include the Vercel production domain
+      - key: FRONTEND_URL # comma-separated; every domain the site is opened on
         sync: false
       - key: CLOUDINARY_CLOUD_NAME
         sync: false
       - key: CLOUDINARY_API_KEY
         sync: false
       - key: CLOUDINARY_API_SECRET
+        sync: false
+      - key: BREVO_API_KEY # email on the free plan, which blocks the SMTP ports
         sync: false
       - key: SMTP_HOST
         sync: false

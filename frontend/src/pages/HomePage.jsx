@@ -4,7 +4,6 @@ import { Link, useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { ArrowRight, Camera, Play, Star } from 'lucide-react'
 import { galleryAPI, serviceAPI } from '../lib/api'
-import { naira } from '../lib/format'
 import HeroShot from '../components/home/HeroShot'
 import PageMeta from '../components/ui/PageMeta'
 
@@ -194,7 +193,10 @@ export default function HomePage() {
                   <p className="mb-4 flex-1 text-[13px] leading-relaxed text-subtle">
                     {service.description}
                   </p>
-                  <p className="text-[15px] font-medium text-gold">From {naira(service.basePrice)}</p>
+                  <p className="flex items-center gap-2 text-[13px] text-gold">
+                    {service.packages?.length ? 'View packages' : 'Book now'}{' '}
+                    <ArrowRight size={14} aria-hidden="true" />
+                  </p>
                 </Link>
               </motion.div>
             ))}

@@ -2,17 +2,80 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { CalendarDays, Clock, Mail, TrendingUp, Users } from 'lucide-react'
+import { CalendarDays, Clock, Hourglass, Mail, TrendingUp, Users } from 'lucide-react'
 import { adminAPI } from '../../lib/api'
-import { bookingTitle, formatBookingDate, formatDate, naira } from '../../lib/format'
+import { STATUS_BADGE, STATUS_LABELS } from '../../lib/bookingStatus'
+import { bookingTitle, formatBookingDate, formatDate, naira, studioToday } from '../../lib/format'
 import PageMeta from '../../components/ui/PageMeta'
 import { PageLoader } from '../../components/ui/Spinner'
 
-const STATUS_BADGE = {
-  CONFIRMED: 'badge-green',
-  COMPLETED: 'badge-gold',
-  NO_SHOW: 'badge-grey',
-  CANCELLED: 'badge-red',
+const sessions = (count) => `${count} ${count === 1 ? 'session' : 'sessions'}`
+
+/** Named amounts, each also drawn as a bar against the largest of them. */
+function BarList({ title, hint, rows }) {
+  const largest = Math.max(1, ...rows.map((row) => row.value))
+
+  return (
+    <section className="panel p-5 sm:p-6">
+      <h3 className="text-xl">{title}</h3>
+      <p className="mt-1 text-[13px] text-subtle">{hint}</p>
+      <ul className="mt-4 grid gap-4">
+        {rows.map(({ name, value, figure, detail }) => (
+          <li key={name}>
+            <p className="flex justify-between gap-4 text-sm">
+              <span>{name}</span>
+              <span className="font-medium tabular-nums">{figure}</span>
+            </p>
+            <div
+              aria-hidden="true"
+              className="my-1.5 h-2.5 rounded-r-sm bg-gold-dark"
+              style={{ width: `${(value / largest) * 100}%` }}
+            />
+            <p className="text-[13px] text-subtle">{detail}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function Performance({ months, services, statuses }) {
+  const ended = Object.entries(STATUS_LABELS)
+    .filter(([status]) => statuses[status])
+    .map(([status, label]) => `${statuses[status]} ${label.toLowerCase()}`)
+
+  return (
+    <section className="mb-10">
+      <h2 className="mb-1 font-display text-2xl">Last Six Months</h2>
+      <p className="mb-5 text-sm text-subtle">
+        {ended.length > 0 ? `Sessions in these months: ${ended.join(', ')}.` : 'No sessions yet.'}
+      </p>
+      <div className="grid items-start gap-5 lg:grid-cols-2">
+        <BarList
+          title="Money received"
+          hint="Payments you recorded, in the month they came in."
+          rows={[...months].reverse().map(({ month, received, booked, bookings }) => ({
+            name: formatBookingDate(`${month}-01T00:00:00Z`, 'MMMM yyyy'),
+            value: received,
+            figure: naira(received),
+            detail: bookings ? `${sessions(bookings)} worth ${naira(booked)}` : 'No sessions',
+          }))}
+        />
+        {services.length > 0 && (
+          <BarList
+            title="Most booked services"
+            hint="Sessions that took place or are booked. Cancelled and missed ones are left out."
+            rows={services.map(({ name, value, bookings }) => ({
+              name: name ?? 'Deleted service',
+              value: bookings,
+              figure: sessions(bookings),
+              detail: `Worth ${naira(value)}`,
+            }))}
+          />
+        )}
+      </div>
+    </section>
+  )
 }
 
 export default function AdminDashboard() {
@@ -23,19 +86,43 @@ export default function AdminDashboard() {
     staleTime: 60 * 1000,
   })
 
+  const { data: performance } = useQuery({
+    queryKey: ['admin-performance'],
+    queryFn: adminAPI.getPerformance,
+    staleTime: 60 * 1000,
+  })
+
   const stats = data?.stats ?? {}
   const recent = data?.recentBookings ?? []
 
   const cards = [
-    { icon: CalendarDays, label: "Today's Bookings", value: stats.todayBookings, accent: 'text-gold' },
-    { icon: Clock, label: 'Upcoming', value: stats.upcomingBookings, accent: 'text-[#60a5fa]' },
+    {
+      icon: CalendarDays,
+      label: "Today's Bookings",
+      value: stats.todayBookings,
+      accent: 'text-gold',
+      to: `/admin/bookings?show=${studioToday()}`,
+    },
+    {
+      icon: Clock,
+      label: 'Upcoming',
+      value: stats.upcomingBookings,
+      accent: 'text-[#60a5fa]',
+      to: '/admin/bookings',
+    },
     {
       icon: TrendingUp,
-      label: 'Month Revenue',
-      value: stats.monthRevenue == null ? undefined : naira(stats.monthRevenue),
+      label: 'Received This Month',
+      value: performance && naira(performance.months.at(-1).received),
       accent: 'text-success',
     },
-    { icon: Users, label: 'Total Clients', value: stats.totalClients, accent: 'text-[#a78bfa]' },
+    {
+      icon: Hourglass,
+      label: 'Still to Collect',
+      value: performance && naira(performance.toCollect),
+      accent: 'text-gold',
+    },
+    { icon: Users, label: 'Client Accounts', value: stats.totalClients, accent: 'text-[#a78bfa]' },
     {
       icon: Mail,
       label: 'Unread Inquiries',
@@ -68,7 +155,7 @@ export default function AdminDashboard() {
                   className="h-full rounded-lg border border-line bg-surface p-5 transition-colors hover:border-line-strong"
                 >
                   <Icon size={20} className={`mb-3 ${accent}`} aria-hidden="true" />
-                  <p className={`mb-1 font-display text-[28px] font-light ${accent}`}>
+                  <p className={`mb-1 font-display text-[28px] font-light lining-nums ${accent}`}>
                     {value ?? '—'}
                   </p>
                   <p className="text-xs text-subtle">{label}</p>
@@ -84,6 +171,8 @@ export default function AdminDashboard() {
               )
             })}
           </div>
+
+          {performance && <Performance {...performance} />}
 
           <section>
             <div className="mb-5 flex items-center justify-between">
@@ -133,7 +222,7 @@ export default function AdminDashboard() {
                         <td className="px-4 py-3 text-[13px] text-subtle">{booking.startTime}</td>
                         <td className="px-4 py-3">
                           <span className={`badge ${STATUS_BADGE[booking.status] ?? 'badge-grey'}`}>
-                            {booking.status.replace('_', ' ')}
+                            {STATUS_LABELS[booking.status]}
                           </span>
                         </td>
                       </tr>

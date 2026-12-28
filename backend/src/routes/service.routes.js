@@ -10,6 +10,7 @@ import { validate } from '../middleware/validate.middleware.js'
 const router = Router()
 
 const packageRules = [
+  body('isStudioShoot').optional().isBoolean({ strict: true }),
   body('packages').optional().isArray().withMessage('Packages must be a list'),
   body('packages.*.id').optional().isMongoId(),
   body('packages.*.name').trim().notEmpty().withMessage('Every package needs a name'),

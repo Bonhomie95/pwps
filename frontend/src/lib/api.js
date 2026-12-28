@@ -51,7 +51,7 @@ export default api
 const get = (url, config) => api.get(url, config).then((r) => r.data)
 const post = (url, body, config) => api.post(url, body, config).then((r) => r.data)
 const put = (url, body, config) => api.put(url, body, config).then((r) => r.data)
-const del = (url) => api.delete(url).then((r) => r.data)
+const del = (url, config) => api.delete(url, config).then((r) => r.data)
 
 export const authAPI = {
   register: (data) => post('/auth/register', data),
@@ -62,12 +62,38 @@ export const authAPI = {
 }
 
 export const bookingAPI = {
-  getSlots: (date) => get(`/bookings/slots/${date}`),
+  getCalendar: (month, service) => get(`/bookings/calendar/${month}`, { params: { service } }),
+  getSlots: (date, service) => get(`/bookings/slots/${date}`, { params: { service } }),
   create: (data) => post('/bookings', data),
   getByRef: (ref) => get(`/bookings/ref/${ref}`),
+  move: (ref, data) => post(`/bookings/ref/${ref}/move`, data),
   getMine: () => get('/bookings/mine'),
   adminGetAll: (params) => get('/bookings/admin', { params }),
   adminUpdate: (id, data) => put(`/bookings/admin/${id}/status`, data),
+  addPayment: (id, data) => post(`/bookings/admin/${id}/payments`, data),
+  removePayment: (id, paymentId) => del(`/bookings/admin/${id}/payments/${paymentId}`),
+}
+
+export const extraAPI = {
+  getAll: () => get('/extras'),
+  adminAll: () => get('/extras/admin/all'),
+  create: (data) => post('/extras', data),
+  update: (id, data) => put(`/extras/${id}`, data),
+  remove: (id) => del(`/extras/${id}`),
+}
+
+export const deliveryAPI = {
+  getStatus: (token) => get(`/deliveries/open/${token}`),
+  open: (token, code) => post(`/deliveries/open/${token}`, { code }),
+  adminAll: () => get('/deliveries/admin'),
+  adminGet: (id) => get(`/deliveries/admin/${id}`),
+  create: (data) => post('/deliveries/admin', data),
+  update: (id, data) => put(`/deliveries/admin/${id}`, data),
+  remove: (id) => del(`/deliveries/admin/${id}`, { timeout: 180_000 }), // hundreds of files
+  email: (id) => post(`/deliveries/admin/${id}/email`),
+  startUpload: (id) => post(`/deliveries/admin/${id}/uploads`),
+  addPhoto: (id, data) => post(`/deliveries/admin/${id}/photos`, data),
+  removePhoto: (id, photoId) => del(`/deliveries/admin/${id}/photos/${photoId}`),
 }
 
 export const serviceAPI = {
@@ -128,6 +154,7 @@ export const availabilityAPI = {
 
 export const adminAPI = {
   getDashboard: () => get('/admin/dashboard'),
+  getPerformance: () => get('/admin/performance'),
   getSettings: () => get('/admin/settings'),
   getPublicSettings: () => get('/admin/public-settings'),
   updateSettings: (settings) => put('/admin/settings', { settings }),

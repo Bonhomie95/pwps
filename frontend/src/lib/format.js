@@ -27,6 +27,12 @@ export const formatDate = (value, pattern = 'd MMM yyyy') => {
   return format(toDate(value), pattern)
 }
 
+/** Today in Lagos as "yyyy-MM-dd", wherever the studio's laptop thinks it is. */
+export const studioToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Lagos' })
+
+export const fileSize = (bytes) =>
+  bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.ceil(bytes / 1e6)} MB`
+
 /** "13:00" -> "1:00 PM" */
 export const formatTime = (time) => {
   const [h] = String(time).split(':').map(Number)

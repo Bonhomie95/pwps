@@ -11,8 +11,10 @@ import { ChevronLeft, ChevronRight, X } from 'lucide-react'
  * Mounted and unmounted directly rather than wrapped in AnimatePresence — an
  * exit that never resolves would leave an invisible full-screen overlay
  * swallowing every click on the page.
+ *
+ * `action`, if given, renders a control for the item on show, such as a download link.
  */
-export default function Lightbox({ items, index, onClose, onIndexChange, title }) {
+export default function Lightbox({ items, index, onClose, onIndexChange, title, action }) {
   const open = index !== null && index >= 0 && items.length > 0
 
   const goPrev = useCallback(
@@ -65,14 +67,17 @@ export default function Lightbox({ items, index, onClose, onIndexChange, title }
             {index + 1} / {items.length}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close viewer"
-          className="flex size-9.5 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20"
-        >
-          <X size={18} />
-        </button>
+        <div className="flex gap-3">
+          {action?.(current)}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close viewer"
+            className="flex size-11 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20"
+          >
+            <X size={18} />
+          </button>
+        </div>
       </div>
 
       {items.length > 1 && (
