@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { boot } from './setup.mjs'
 
 const { models, call, check, finish } = await boot()
+const { default: mongoose, checkIndexes } = await import('../src/config/db.js')
 const { addUTCDays, studioToday, toDateString } = await import('../src/utils/date.js')
 const { sendDueReminders } = await import('../src/services/reminder.service.js')
 const { Booking, Service } = models
@@ -76,5 +77,19 @@ r = await call('POST', `/bookings/admin/${id}/payments`, { token, body: { amount
 check('a payment can be recorded', () => assert.equal(r.body.booking?.amountPaid, 20000, JSON.stringify(r.body)))
 r = await call('PUT', `/bookings/admin/${id}/status`, { token, body: { status: 'COMPLETED' } })
 check('and the session completed', () => assert.equal(r.body.booking?.status, 'COMPLETED', JSON.stringify(r.body)))
+
+// ── Old data that breaks a rule ──────────────────────────────────────────────
+await mongoose.connection.collection('clashes').insertMany([{ email: 'ada@example.com' }, { email: 'ada@example.com' }])
+mongoose.model('Clash', new mongoose.Schema({ email: { type: String, unique: true } }, { collection: 'clashes' }))
+const logged = []
+const { error } = console
+console.error = (line) => logged.push(line)
+await checkIndexes()
+console.error = error
+check('an index that cannot be built is named in the log, without anyone’s details', () => {
+  assert.equal(logged.length, 1)
+  assert.match(logged[0], /Clash: .*email_1/)
+  assert.doesNotMatch(logged[0], /ada@/)
+})
 
 await finish()

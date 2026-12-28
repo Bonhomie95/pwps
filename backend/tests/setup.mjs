@@ -17,7 +17,7 @@ export const boot = async (env = {}) => {
   for (const k of ['TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_WHATSAPP_FROM', 'ADMIN_WHATSAPP', 'BREVO_API_KEY', 'SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET']) process.env[k] = ''
   Object.assign(process.env, env)
 
-  const { connectDB, disconnectDB } = await import('../src/config/db.js')
+  const { checkIndexes, connectDB, disconnectDB } = await import('../src/config/db.js')
   const app = (await import('../src/app.js')).default
   const models = await import('../src/models/index.js')
   const { emailEnabled, whatsappEnabled, cloudinaryEnabled } = await import('../src/config/env.js')
@@ -28,9 +28,7 @@ export const boot = async (env = {}) => {
 
   await connectDB()
   // Mongoose builds the indexes itself on connecting, as on the live server. Only wait for it.
-  await Promise.all(
-    Object.values(models).filter((m) => typeof m?.init === 'function').map((m) => m.init()),
-  )
+  assert.deepEqual(await checkIndexes(), [])
 
   const server = app.listen(0)
   const base = `http://127.0.0.1:${server.address().port}/api`

@@ -255,7 +255,8 @@ is what Render's health check uses.
   Render) differs from the studio's (WAT).
 - Double bookings are prevented by a **unique partial index** on
   `(scheduledDate, startTime)` for `CONFIRMED` bookings, so two simultaneous
-  requests can't both take the same slot. Cancelling frees it again.
+  requests can't both take the same slot. Cancelling frees it again. The server's log
+  says at start-up whether every index was built.
 - **Packages** (Basic, Standard, …) live inside their service, always sorted
   cheapest first. `POST /bookings` takes a `packageId`, required when the service
   has packages, and the booking keeps its own copy, so later edits never change

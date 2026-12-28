@@ -1,12 +1,13 @@
 // src/server.js — process entry point: connect, listen, shut down cleanly.
 import app from './app.js'
-import { connectDB, disconnectDB } from './config/db.js'
+import { checkIndexes, connectDB, disconnectDB } from './config/db.js'
 import { emailEnabled, env, isProd } from './config/env.js'
 import { startReminders } from './services/reminder.service.js'
 
 const start = async () => {
   // Connect before listening so the first request never races the connection.
   await connectDB()
+  checkIndexes() // only reports, so visitors don't wait for it
 
   const server = app.listen(env.PORT, () => {
     console.log(`\n🎬 Prince White Photography Studio API`)

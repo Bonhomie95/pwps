@@ -31,6 +31,24 @@ export const connectDB = async () => {
   return mongoose.connection
 }
 
+/**
+ * Mongoose builds the indexes itself but says nothing when one fails, and some of them
+ * are rules, such as "no hour is booked twice". So the log says how it went.
+ */
+export const checkIndexes = async () => {
+  const models = Object.values(mongoose.models)
+  const results = await Promise.allSettled(models.map((model) => model.init()))
+
+  const failed = results.flatMap(({ reason }, i) =>
+    // MongoDB's message ends with the clashing values, which can be a client's details.
+    reason ? [`${models[i].modelName}: ${reason.message.split(' dup key:')[0]}`] : [],
+  )
+  for (const line of failed) console.error(`❌ Index not built → ${line}`)
+  if (!failed.length) console.log('🔒 All database indexes are in place')
+
+  return failed
+}
+
 export const disconnectDB = () => mongoose.disconnect()
 
 export default mongoose
