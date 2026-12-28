@@ -40,7 +40,7 @@ export const uploadBuffer = (buffer, { mimetype, folder = 'pwps/gallery' }) => {
         resource_type: isVideo ? 'video' : 'image',
         transformation: isVideo
           ? [{ quality: 'auto' }]
-          : [{ quality: 'auto', fetch_format: 'auto', width: 2000, crop: 'limit' }],
+          : [{ quality: 'auto', width: 2000, crop: 'limit' }],
       },
       (error, result) => (error ? reject(error) : resolve(result)),
     )
@@ -57,16 +57,16 @@ export const destroyAsset = async (publicId, { isVideo = false, type = 'upload' 
   })
 }
 
-/** A 400x300 preview derived from the delivered URL. */
+/** A preview of the whole picture, at most 800px wide: cropping here would cut heads off upright photos. */
 export const deriveThumbnail = (secureUrl, isVideo) => {
   if (!secureUrl?.includes('/upload/')) return secureUrl ?? null
 
   if (isVideo) {
     return secureUrl
-      .replace('/upload/', '/upload/w_400,h_300,c_fill,so_0/')
+      .replace('/upload/', '/upload/w_800,c_limit,so_0/')
       .replace(/\.[^./]+$/, '.jpg')
   }
-  return secureUrl.replace('/upload/', '/upload/w_400,h_300,c_fill,q_auto,f_auto/')
+  return secureUrl.replace('/upload/', '/upload/w_800,c_limit,q_auto,f_auto/')
 }
 
 // ─── PRIVATE CLIENT PHOTOS ───────────────────────────────────────────────────

@@ -9,22 +9,28 @@ import asyncHandler from '../utils/asyncHandler.js'
 const toSlug = (name) => slugify(name, { lower: true, strict: true })
 
 /**
- * Attach `mediaCount` to categories with a single grouped query, rather than
- * one count per category.
+ * Attach `mediaCount` and a cover to categories with a single grouped query, rather than
+ * one query per category. The cover is whatever the gallery shows first, so it never
+ * points at a deleted picture.
  */
 const withMediaCounts = async (categories) => {
   if (!categories.length) return []
 
-  const counts = await MediaItem.aggregate([
+  const groups = await MediaItem.aggregate([
     { $match: { category: { $in: categories.map((c) => c._id) } } },
-    { $group: { _id: '$category', count: { $sum: 1 } } },
+    { $sort: { category: 1, isFeatured: -1, sortOrder: 1, createdAt: -1 } },
+    { $group: { _id: '$category', count: { $sum: 1 }, cover: { $first: '$thumbnailUrl' } } },
   ])
-  const countBy = new Map(counts.map((c) => [c._id.toString(), c.count]))
+  const groupBy = new Map(groups.map((g) => [g._id.toString(), g]))
 
-  return categories.map((category) => ({
-    ...category.toJSON(),
-    mediaCount: countBy.get(category._id.toString()) ?? 0,
-  }))
+  return categories.map((category) => {
+    const group = groupBy.get(category._id.toString())
+    return {
+      ...category.toJSON(),
+      mediaCount: group?.count ?? 0,
+      coverImage: category.coverImage ?? group?.cover ?? null,
+    }
+  })
 }
 
 // ─── PUBLIC ──────────────────────────────────────────────────────────────────
@@ -85,12 +91,6 @@ export const uploadMedia = asyncHandler(async (req, res) => {
     // Don't leave an orphaned asset in Cloudinary if the DB write fails.
     await destroyAsset(result.public_id, { isVideo }).catch(() => {})
     throw err
-  }
-
-  // First upload into an empty category becomes its cover image.
-  if (!category.coverImage) {
-    category.coverImage = result.secure_url
-    await category.save()
   }
 
   await mediaItem.populate('category')
