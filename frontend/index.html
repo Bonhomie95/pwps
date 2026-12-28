@@ -29,13 +29,18 @@
     <link rel="icon" type="image/png" href="/favicon.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 
-    <!-- Fonts: loaded here rather than via CSS @import so they don't block the
-         stylesheet from parsing. -->
+    <!-- Fonts: a browser shows nothing until a normal style sheet has arrived, and
+         Google can take long to answer. So this one starts as "print", which nothing
+         waits for, and is switched on once it is here. Until then the text shows in
+         the stand-in fonts from globals.css.
+         If the site ever gets a Content-Security-Policy, it must allow this onload. -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400&family=Outfit:wght@300;400;500;600&display=swap"
+      media="print"
+      onload="this.media = 'all'"
     />
   </head>
   <body>
