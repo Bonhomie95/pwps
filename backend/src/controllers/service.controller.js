@@ -1,6 +1,6 @@
 // src/controllers/service.controller.js
 import slugify from 'slugify'
-import { Service } from '../models/index.js'
+import { Booking, Service } from '../models/index.js'
 import ApiError from '../utils/ApiError.js'
 import asyncHandler from '../utils/asyncHandler.js'
 
@@ -66,14 +66,17 @@ export const updateService = asyncHandler(async (req, res) => {
   res.json({ service: service.toJSON() })
 })
 
-/** Soft delete — bookings reference services, so they are deactivated, not removed. */
+/**
+ * Bookings point at their service, so one that was ever booked is only hidden. Hiding it
+ * before looking keeps a new booking from slipping in between.
+ */
 export const deleteService = asyncHandler(async (req, res) => {
-  const service = await Service.findByIdAndUpdate(
-    req.params.id,
-    { isActive: false },
-    { returnDocument: 'after' },
-  )
+  const service = await Service.findByIdAndUpdate(req.params.id, { isActive: false })
   if (!service) throw ApiError.notFound('Service not found')
 
-  res.json({ message: 'Service deactivated', service: service.toJSON() })
+  if (await Booking.exists({ service: service._id })) {
+    return res.json({ message: 'This service has bookings, so it is hidden instead of deleted' })
+  }
+  await service.deleteOne()
+  res.json({ message: 'Service deleted' })
 })

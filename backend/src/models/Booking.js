@@ -15,11 +15,12 @@ export const generateBookingRef = () =>
     (byte) => REF_ALPHABET[byte % REF_ALPHABET.length],
   ).join('')
 
-// Additional services bought with the session. A copy, like the package.
+// Additional services bought with the session, and what its hour added or took off.
+// A copy, like the package.
 const extraSchema = new mongoose.Schema(
   {
     name: { type: String, required: true },
-    price: { type: Number, required: true, min: 0 },
+    price: { type: Number, required: true }, // below zero for a discount
     quantity: { type: Number, required: true, min: 1 },
   },
   { _id: false },

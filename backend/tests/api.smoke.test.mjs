@@ -151,20 +151,69 @@ check('GET /bookings/mine returns only that client\'s booking', () => {
 })
 
 // ── 6. Price overrides ───────────────────────────────────────────────────────
-r = await call('POST', '/availability/price-overrides', { token: adminToken, body: { date: dateStr, startTime: '11:00', price: 99000, note: 'Peak' } })
-check('admin can set a slot price override', () => assert.equal(r.status, 200))
+const SPECIAL = '/availability/price-overrides'
+const setSpecial = (date, startTime, price, token = adminToken) =>
+  call('POST', SPECIAL, { token, body: { date, startTime, price } })
+const specials = async () => (await call('GET', SPECIAL, { token: adminToken })).body.overrides
+
+r = await setSpecial(dateStr, '11:00', 20000, clientToken)
+check('a client cannot set a special price', () => assert.equal(r.status, 403))
+for (const price of [0, '', 'free', 2_000_000_000]) {
+  r = await setSpecial(dateStr, '11:00', price)
+  check(`a special price of ${JSON.stringify(price)} is refused`, () => assert.equal(r.status, 400))
+}
+r = await setSpecial(dateStr, '11:00', 20000)
+check('admin can add a special price', () => assert.equal(r.status, 200))
 
 r = await call('GET', `/bookings/slots/${dateStr}`)
-check('override surfaces on the slot list', () => {
-  const slot = r.body.slots.find((s) => s.startTime === '11:00')
-  assert.equal(slot.priceOverride, 99000)
+check('only that hour says what it adds', () => {
+  const [at11, at12] = ['11:00', '12:00'].map((time) => r.body.slots.find((s) => s.startTime === time))
+  assert.deepEqual(at11.peak, { name: 'Peak time', price: 20000, quantity: 1 })
+  assert.equal(at12.peak, null)
 })
 
 r = await call('POST', '/bookings', { body: { ...bookingBody, startTime: '11:00' } })
-check('booking an overridden slot charges the override price', () => {
+const peakRef = r.body.booking?.bookingRef
+check('the amount is added to the price, as a line of its own', () => {
   assert.equal(r.status, 201)
-  assert.equal(r.body.booking.totalPrice, 99000)
+  assert.equal(r.body.booking.totalPrice, 70000 + 20000)
+  assert.deepEqual(r.body.booking.extras, [{ name: 'Peak time', price: 20000, quantity: 1 }])
 })
+
+r = await setSpecial(dateStr, '11:00', 35000)
+check('saving the same hour again changes it', () => assert.equal(r.body.override.price, 35000))
+await setSpecial(dateStr, '12:00', -5000)
+// Another day, because this one is about to reach its five studio shoots.
+const quietDate = new Date(future.getTime() + 28 * 86400_000).toISOString().slice(0, 10)
+await setSpecial(quietDate, '17:00', -999999)
+await setSpecial('2020-01-06', '11:00', 1000)
+let saved = await specials()
+check('admin sees every special price still to come, in order', () =>
+  assert.deepEqual(saved.map((s) => [s.startTime, s.price]), [['11:00', 35000], ['12:00', -5000], ['17:00', -999999]]))
+r = await call('GET', SPECIAL, { token: clientToken })
+check('clients cannot list them', () => assert.equal(r.status, 403))
+
+r = await call('POST', '/bookings', { body: { ...bookingBody, startTime: '12:00' } })
+check('a minus amount is a discount', () => {
+  assert.equal(r.body.booking.totalPrice, 70000 - 5000)
+  assert.equal(r.body.booking.extras[0].name, 'Off-peak discount')
+})
+r = await call('POST', '/bookings', { body: { ...bookingBody, scheduledDate: quietDate, startTime: '17:00' } })
+check('a discount never takes the total below zero', () => {
+  assert.equal(r.status, 201, JSON.stringify(r.body))
+  assert.equal(r.body.booking.totalPrice, 0)
+})
+
+r = await call('DELETE', `${SPECIAL}/${saved[0].id}`, { token: clientToken })
+check('a client cannot delete a special price', () => assert.equal(r.status, 403))
+r = await call('DELETE', `${SPECIAL}/${saved[0].id}`, { token: adminToken })
+check('admin can delete a special price', () => assert.equal(r.status, 200))
+r = await call('GET', `/bookings/slots/${dateStr}`)
+check('the hour then costs what it always did', () =>
+  assert.equal(r.body.slots.find((s) => s.startTime === '11:00').peak, null))
+r = await call('GET', `/bookings/ref/${peakRef}`)
+check('changing or deleting it leaves bookings already made alone', () =>
+  assert.equal(r.body.booking.totalPrice, 90000))
 
 // ── 6b. Packages ─────────────────────────────────────────────────────────────
 r = await call('POST', '/services', { token: adminToken, body: { name: 'Weddings', packages: [{ name: 'Basic' }] } })
@@ -205,12 +254,12 @@ check('a service with packages cannot be booked without one', () => assert.equal
 r = await call('POST', '/bookings', { body: { ...bookingBody, scheduledDate: packageDate, packageId: premium.id } })
 check('a package from another service is rejected', () => assert.equal(r.status, 400))
 
-await call('POST', '/availability/price-overrides', { token: adminToken, body: { date: packageDate, startTime: '13:00', price: 99000 } })
+await setSpecial(packageDate, '13:00', 99000)
 r = await call('POST', '/bookings', { body: { ...weddingBooking, packageId: premium.id } })
 const weddingRef = r.body.booking?.bookingRef
-check('a package booking charges the package price, not the slot override', () => {
+check('a special price is added to the package chosen', () => {
   assert.equal(r.status, 201, JSON.stringify(r.body))
-  assert.equal(r.body.booking.totalPrice, 600000)
+  assert.equal(r.body.booking.totalPrice, 600000 + 99000)
 })
 check('a package booking ends when its coverage does', () => assert.equal(r.body.booking.endTime, '23:00'))
 
@@ -219,12 +268,32 @@ r = await call('GET', `/bookings/ref/${weddingRef}`)
 check('a booking keeps the package as sold after it is deleted from the service', () => {
   assert.equal(r.body.booking.package.name, 'Premium')
   assert.deepEqual(r.body.booking.package.benefits, ['Photo book'])
-  assert.equal(r.body.booking.totalPrice, 600000)
+  assert.equal(r.body.booking.totalPrice, 699000)
 })
 
-await call('DELETE', `/services/${wedding.id}`, { token: adminToken })
+// ── 6c. Deleting services ────────────────────────────────────────────────────
+const adminServices = async () => (await call('GET', '/services/admin/all', { token: adminToken })).body.services
+r = await call('DELETE', `/services/${wedding.id}`, { token: clientToken })
+check('a client cannot delete a service', () => assert.equal(r.status, 403))
+r = await call('DELETE', `/services/${wedding.id}`, { token: adminToken })
+let left = await adminServices()
+check('a service with bookings is hidden, not deleted, and the studio is told', () => {
+  assert.match(r.body.message, /hidden/)
+  assert.equal(left.find((s) => s.id === wedding.id).isActive, false)
+})
 r = await call('GET', '/services/weddings')
-check('a deactivated service has no public page', () => assert.equal(r.status, 404))
+check('a hidden service has no public page', () => assert.equal(r.status, 404))
+r = await call('GET', `/bookings/ref/${weddingRef}`)
+check('and its bookings still say what was booked', () => assert.equal(r.body.booking.service.name, 'Weddings'))
+
+const unused = { name: 'Never Booked', basePrice: 1000 }
+r = await call('POST', '/services', { token: adminToken, body: unused })
+await call('DELETE', `/services/${r.body.service.id}`, { token: adminToken })
+left = await adminServices()
+check('a service nobody booked is really deleted', () => assert.ok(!left.some((s) => s.name === unused.name)))
+r = await call('POST', '/services', { token: adminToken, body: unused })
+check('and its name can be used again', () => assert.equal(r.status, 201))
+await call('DELETE', `/services/${r.body.service.id}`, { token: adminToken })
 
 const { formatHour } = await import('../src/utils/date.js')
 check('formatHour handles half hours and midnight', () =>

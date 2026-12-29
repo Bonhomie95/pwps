@@ -19,7 +19,7 @@ router.put('/hours', authenticate, requireAdmin, updateWorkingHours)
 router.post('/blocked', authenticate, requireAdmin, addBlockedDate)
 router.delete('/blocked/:id', authenticate, requireAdmin, [param('id').isMongoId()], validate, removeBlockedDate)
 
-router.get('/price-overrides/:date', authenticate, requireAdmin, getSlotPriceOverrides)
+router.get('/price-overrides', authenticate, requireAdmin, getSlotPriceOverrides)
 router.post('/price-overrides', authenticate, requireAdmin, setSlotPriceOverride)
 router.delete('/price-overrides/:id', authenticate, requireAdmin, [param('id').isMongoId()], validate, deleteSlotPriceOverride)
 

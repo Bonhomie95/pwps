@@ -2,7 +2,8 @@
 // everywhere (they were hand-rolled per page before).
 import { format, parseISO } from 'date-fns'
 
-export const naira = (amount) => `₦${Number(amount || 0).toLocaleString('en-NG')}`
+export const naira = (amount) =>
+  `${amount < 0 ? '−' : ''}₦${Math.abs(amount || 0).toLocaleString('en-NG')}`
 
 const toDate = (value) => (typeof value === 'string' ? parseISO(value) : new Date(value))
 

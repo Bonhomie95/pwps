@@ -2,7 +2,7 @@
 import { BlockedDate, SlotPriceOverride, WorkingHours } from '../models/index.js'
 import ApiError from '../utils/ApiError.js'
 import asyncHandler from '../utils/asyncHandler.js'
-import { startOfUTCDay } from '../utils/date.js'
+import { startOfUTCDay, studioToday } from '../utils/date.js'
 
 // ─── WORKING HOURS ───────────────────────────────────────────────────────────
 export const getWorkingHours = asyncHandler(async (req, res) => {
@@ -66,12 +66,11 @@ export const removeBlockedDate = asyncHandler(async (req, res) => {
   res.json({ message: 'Date unblocked' })
 })
 
-// ─── SLOT PRICE OVERRIDES ────────────────────────────────────────────────────
+// ─── SPECIAL PRICES FOR ONE HOUR ON ONE DAY ──────────────────────────────────
 export const getSlotPriceOverrides = asyncHandler(async (req, res) => {
-  const date = startOfUTCDay(req.params.date)
-  if (!date) throw ApiError.badRequest('Invalid date')
-
-  const overrides = await SlotPriceOverride.find({ date }).sort({ startTime: 1 })
+  const overrides = await SlotPriceOverride.find({ date: { $gte: studioToday() } }).sort({
+    date: 1, startTime: 1,
+  })
   res.json({ overrides: overrides.map((o) => o.toJSON()) })
 })
 
@@ -83,8 +82,8 @@ export const setSlotPriceOverride = asyncHandler(async (req, res) => {
   if (!/^\d{2}:00$/.test(String(startTime ?? ''))) {
     throw ApiError.badRequest('startTime must be an hour, e.g. "13:00"')
   }
-  if (!Number.isFinite(Number(price)) || Number(price) < 0) {
-    throw ApiError.badRequest('Price must be a positive number')
+  if (!Number(price) || Math.abs(price) > 1_000_000_000) {
+    throw ApiError.badRequest('Enter the amount to add, or a minus amount for a discount')
   }
 
   const override = await SlotPriceOverride.findOneAndUpdate(
@@ -98,6 +97,6 @@ export const setSlotPriceOverride = asyncHandler(async (req, res) => {
 
 export const deleteSlotPriceOverride = asyncHandler(async (req, res) => {
   const override = await SlotPriceOverride.findByIdAndDelete(req.params.id)
-  if (!override) throw ApiError.notFound('Override not found')
-  res.json({ message: 'Override removed' })
+  if (!override) throw ApiError.notFound('Special price not found')
+  res.json({ message: 'Special price deleted' })
 })

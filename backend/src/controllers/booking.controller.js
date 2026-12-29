@@ -35,6 +35,12 @@ const priceExtras = async (wanted) => {
   })
 }
 
+/** What a special hour adds or takes off, as a line of its own in the cart and on the booking. */
+const peakLine = (special) =>
+  special
+    ? { name: special.price > 0 ? 'Peak time' : 'Off-peak discount', price: special.price, quantity: 1 }
+    : null
+
 const canMoveWithoutEmail = (booking, viewer) =>
   Boolean(viewer && (viewer.role === 'ADMIN' || booking.user?._id.equals(viewer._id)))
 
@@ -83,11 +89,9 @@ export const createBooking = asyncHandler(async (req, res) => {
   const bookingDate = startOfUTCDay(scheduledDate)
   if (!bookingDate) throw ApiError.badRequest('Invalid date')
 
-  // A package costs what its card says. A slot override is one flat figure for every
-  // service, so applying it here could sell the top package for a fraction of its price.
-  const override = await SlotPriceOverride.findOne({ date: bookingDate, startTime })
-  const sessionPrice = chosenPackage?.price ?? override?.price ?? service.basePrice
-  const chosenExtras = await priceExtras(extras)
+  const sessionPrice = chosenPackage?.price ?? service.basePrice
+  const peak = peakLine(await SlotPriceOverride.findOne({ date: bookingDate, startTime }))
+  const added = [...(await priceExtras(extras)), ...(peak ? [peak] : [])]
 
   const booking = new Booking({
     user: req.user?._id ?? null,
@@ -97,8 +101,9 @@ export const createBooking = asyncHandler(async (req, res) => {
     guestPhone: phone,
     service: service._id,
     package: chosenPackage?.toObject() ?? null,
-    extras: chosenExtras,
-    totalPrice: chosenExtras.reduce((sum, e) => sum + e.price * e.quantity, sessionPrice),
+    extras: added,
+    // A discount can bring a booking down to nothing, never below it.
+    totalPrice: Math.max(0, added.reduce((sum, e) => sum + e.price * e.quantity, sessionPrice)),
     notes: notes || null,
     ...sessionTimes(bookingDate, startTime, chosenPackage),
   })
@@ -129,7 +134,7 @@ export const getAvailableSlots = asyncHandler(async (req, res) => {
   const bookingDate = startOfUTCDay(req.params.date)
   if (!bookingDate) throw ApiError.badRequest('Invalid date')
 
-  const [day, overrides] = await Promise.all([
+  const [day, specials] = await Promise.all([
     getDay(bookingDate, { studioShoot: await isStudioShoot(req.query.service) }),
     SlotPriceOverride.find({ date: bookingDate }).lean(),
   ])
@@ -142,7 +147,7 @@ export const getAvailableSlots = asyncHandler(async (req, res) => {
         startTime,
         endTime,
         available: !day.takenTimes.has(startTime),
-        priceOverride: overrides.find((o) => o.startTime === startTime)?.price ?? null,
+        peak: peakLine(specials.find((s) => s.startTime === startTime)),
         label: `${startTime} – ${endTime}`,
       }
     }),

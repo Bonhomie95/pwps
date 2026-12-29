@@ -133,12 +133,12 @@ export default function AdminServices() {
 
   const deleteMutation = useMutation({
     mutationFn: (id) => serviceAPI.remove(id),
-    onSuccess: () => {
+    onSuccess: ({ message }) => {
       refresh()
-      toast.success('Service deactivated')
+      toast.success(message) // deleted, or only hidden because clients have booked it
       setPendingDelete(null)
     },
-    onError: (error) => toast.error(apiErrorMessage(error, 'Failed to deactivate')),
+    onError: (error) => toast.error(apiErrorMessage(error, 'Failed to delete')),
   })
 
   return (
@@ -195,9 +195,8 @@ export default function AdminServices() {
                 <button
                   type="button"
                   onClick={() => setPendingDelete(service)}
-                  disabled={!service.isActive}
-                  aria-label={`Deactivate ${service.name}`}
-                  className="rounded-sm border border-danger/30 p-2 text-danger transition-colors hover:bg-danger/10 disabled:opacity-30"
+                  aria-label={`Delete ${service.name}`}
+                  className="rounded-sm border border-danger/30 p-2 text-danger transition-colors hover:bg-danger/10"
                 >
                   <Trash2 size={15} />
                 </button>
@@ -428,9 +427,9 @@ export default function AdminServices() {
         onConfirm={() => deleteMutation.mutate(pendingDelete.id)}
         busy={deleteMutation.isPending}
         destructive
-        title="Deactivate service?"
-        confirmLabel="Deactivate"
-        message={`"${pendingDelete?.name}" will be hidden from clients. Existing bookings keep their service details, and you can reactivate it at any time.`}
+        title="Delete service?"
+        confirmLabel="Delete"
+        message={`“${pendingDelete?.name}” and its packages will be deleted for good. If clients have already booked it, it is hidden instead, so their bookings stay complete. To hide it for a while, edit it and untick “Active”.`}
       />
     </div>
   )

@@ -25,7 +25,11 @@ function Change({ what, onClick }) {
 export default function Cart({
   service, selectedPackage, sessionPrice, extras, onQuantity, date, slot, client, onChange, canAddExtras,
 }) {
-  const total = extras.reduce((sum, extra) => sum + extra.price * extra.quantity, sessionPrice)
+  const { peak } = slot // what this hour adds or takes off, if anything
+  const total = Math.max(
+    0,
+    extras.reduce((sum, extra) => sum + extra.price * extra.quantity, sessionPrice + (peak?.price ?? 0)),
+  )
   const coverage = selectedPackage?.coverageHours
 
   return (
@@ -45,6 +49,18 @@ export default function Cart({
             </div>
             <p className="tabular-nums">{naira(sessionPrice)}</p>
           </li>
+
+          {peak && (
+            <li className="flex items-start justify-between gap-4 border-b border-line py-4">
+              <div>
+                <p className="mb-1.5">
+                  {peak.name} <span className="text-subtle">({slot.startTime})</span>
+                </p>
+                <Change what="time" onClick={() => onChange('Date & Time')} />
+              </div>
+              <p className="tabular-nums">{naira(peak.price)}</p>
+            </li>
+          )}
 
           {extras.map((extra) => (
             <li

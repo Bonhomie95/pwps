@@ -411,9 +411,7 @@ export default function BookingPage() {
                 <Cart
                   service={service}
                   selectedPackage={selectedPackage}
-                  sessionPrice={
-                    selectedPackage?.price ?? when.slot.priceOverride ?? service.basePrice
-                  }
+                  sessionPrice={selectedPackage?.price ?? service.basePrice}
                   extras={chosenExtras}
                   canAddExtras={extras.length > 0}
                   onQuantity={setQuantity}

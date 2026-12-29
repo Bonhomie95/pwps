@@ -3,9 +3,12 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { addDays, format } from 'date-fns'
 import toast from 'react-hot-toast'
-import { Save, Trash2 } from 'lucide-react'
+import { Edit2, Save, Trash2 } from 'lucide-react'
 import { apiErrorMessage, availabilityAPI } from '../../lib/api'
 import { formatBookingDate, formatTime, naira } from '../../lib/format'
+import ConfirmDialog from '../../components/ui/ConfirmDialog'
+import ErrorState from '../../components/ui/ErrorState'
+import Modal from '../../components/ui/Modal'
 import PageMeta from '../../components/ui/PageMeta'
 import Spinner, { BusySign } from '../../components/ui/Spinner'
 
@@ -89,51 +92,54 @@ export default function AdminAvailability() {
   })
 
   // ─── Slot pricing ──────────────────────────────────────────────────────────
-  const [priceDate, setPriceDate] = useState('')
-  const [priceTime, setPriceTime] = useState('')
-  const [priceAmount, setPriceAmount] = useState('')
+  const [editingPrice, setEditingPrice] = useState(null) // the special price being changed
+  const [deletingPrice, setDeletingPrice] = useState(null)
 
-  const { data: overridesData, isLoading: loadingOverrides } = useQuery({
-    queryKey: ['price-overrides', priceDate],
-    queryFn: () => availabilityAPI.getPriceOverrides(priceDate),
-    enabled: Boolean(priceDate),
+  const specials = useQuery({
+    queryKey: ['price-overrides'],
+    queryFn: availabilityAPI.getPriceOverrides,
   })
-  const overrides = overridesData?.overrides ?? []
 
-  const refreshOverrides = () => {
-    queryClient.invalidateQueries({ queryKey: ['price-overrides'] })
-    queryClient.invalidateQueries({ queryKey: ['slots'] })
+  const changePrices = (mutationFn, message) => ({
+    mutationFn,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['price-overrides'] })
+      queryClient.invalidateQueries({ queryKey: ['slots'] })
+      setEditingPrice(null)
+      setDeletingPrice(null)
+      toast.success(message)
+    },
+    onError: (error) => toast.error(apiErrorMessage(error)),
+  })
+  const savePrice = useMutation(
+    changePrices((values) => availabilityAPI.setPriceOverride(values), 'Special price saved'),
+  )
+  const deletePrice = useMutation(
+    changePrices((id) => availabilityAPI.deletePriceOverride(id), 'Special price deleted'),
+  )
+
+  const addPrice = (event) => {
+    event.preventDefault()
+    const form = event.currentTarget
+    savePrice.mutate(Object.fromEntries(new FormData(form)), {
+      // The date and amount stay, ready for that day's next busy hour.
+      onSuccess: () => (form.elements.startTime.value = ''),
+    })
   }
 
-  const setOverride = useMutation({
-    mutationFn: () =>
-      availabilityAPI.setPriceOverride({
-        date: priceDate,
-        startTime: priceTime,
-        price: Number(priceAmount),
-      }),
-    onSuccess: () => {
-      refreshOverrides()
-      setPriceTime('')
-      setPriceAmount('')
-      toast.success('Price override set')
-    },
-    onError: (error) => toast.error(apiErrorMessage(error, 'Could not set price')),
-  })
+  // Saving the same date and hour again replaces the amount.
+  const changePrice = (event) => {
+    event.preventDefault()
+    savePrice.mutate({ ...editingPrice, price: new FormData(event.currentTarget).get('price') })
+  }
 
-  const deleteOverride = useMutation({
-    mutationFn: availabilityAPI.deletePriceOverride,
-    onSuccess: () => {
-      refreshOverrides()
-      toast.success('Override removed')
-    },
-    onError: (error) => toast.error(apiErrorMessage(error, 'Could not remove override')),
-  })
+  const whenOf = (special) =>
+    `${formatBookingDate(special.date, 'EEE, d MMM yyyy')}, ${formatTime(special.startTime)}`
 
   return (
     <div>
       <PageMeta title="Availability — Admin" />
-      <BusySign on={loadingHours || loadingBlocked || loadingOverrides} />
+      <BusySign on={loadingHours || loadingBlocked || specials.isLoading} />
 
       <h1 className="mb-6 font-display text-3xl">Availability &amp; Pricing</h1>
 
@@ -302,36 +308,31 @@ export default function AdminAvailability() {
       {/* ── Slot pricing ── */}
       {tab === 'pricing' && (
         <div className="max-w-3xl">
-          <p className="mb-6 text-sm text-subtle">
-            Override the price for one time slot on one date — useful for peak days. Slots without
-            an override use the service&apos;s base price. Services with packages aren&apos;t
-            affected: clients always pay the price of the package they choose.
+          <p id="price-hint" className="mb-6 text-sm leading-relaxed text-subtle">
+            Charge more for a busy hour, or less for a quiet one. The amount is added to the price
+            of any service or package when the session starts at that hour on that day, and clients
+            see it in their cart. For a discount, type a minus first, like -5000.
           </p>
 
-          <div className="mb-6 flex flex-wrap items-end gap-3">
+          <form onSubmit={addPrice} className="mb-8 flex flex-wrap items-end gap-3">
             <div>
               <label className="input-label" htmlFor="priceDate">
                 Date
               </label>
               <input
                 id="priceDate"
+                name="date"
                 type="date"
-                value={priceDate}
+                required
                 min={tomorrow()}
-                onChange={(event) => setPriceDate(event.target.value)}
                 className="input-field"
               />
             </div>
             <div>
               <label className="input-label" htmlFor="priceTime">
-                Time Slot
+                Start time
               </label>
-              <select
-                id="priceTime"
-                value={priceTime}
-                onChange={(event) => setPriceTime(event.target.value)}
-                className="input-field"
-              >
+              <select id="priceTime" name="startTime" required className="input-field">
                 <option value="">Select…</option>
                 {HOUR_OPTIONS.map((option) => (
                   <option key={option} value={option}>
@@ -342,59 +343,111 @@ export default function AdminAvailability() {
             </div>
             <div>
               <label className="input-label" htmlFor="priceAmount">
-                Custom Price (₦)
+                Amount to add (₦)
               </label>
               <input
                 id="priceAmount"
+                name="price"
                 type="number"
-                min={0}
-                step={1000}
-                value={priceAmount}
-                onChange={(event) => setPriceAmount(event.target.value)}
+                step="any"
+                required
+                aria-describedby="price-hint"
                 className="input-field"
-                placeholder="e.g. 80000"
+                placeholder="e.g. 20000"
               />
             </div>
-            <button
-              type="button"
-              onClick={() => setOverride.mutate()}
-              disabled={!priceDate || !priceTime || !priceAmount || setOverride.isPending}
-              className="btn btn-gold"
-            >
-              {setOverride.isPending ? <Spinner /> : 'Set Price'}
+            <button type="submit" disabled={savePrice.isPending} className="btn btn-gold">
+              {savePrice.isPending ? <Spinner /> : 'Add'}
             </button>
-          </div>
+          </form>
 
-          {priceDate && (
-            <div>
-              <p className="mb-3 text-[13px] text-subtle">
-                Overrides for {formatBookingDate(priceDate, 'MMMM d, yyyy')}:
-              </p>
-              {overrides.length === 0 ? (
-                <p className="py-6 text-center text-sm text-muted">No overrides for this date</p>
-              ) : (
-                <ul className="grid gap-2">
-                  {overrides.map((override) => (
-                    <li
-                      key={override.id}
-                      className="flex items-center justify-between gap-4 rounded-md border border-line bg-surface px-4 py-2.5"
-                    >
-                      <span className="text-sm">{formatTime(override.startTime)} slot</span>
-                      <span className="font-medium text-gold">{naira(override.price)}</span>
-                      <button
-                        type="button"
-                        onClick={() => deleteOverride.mutate(override.id)}
-                        aria-label="Remove override"
-                        className="p-1.5 text-danger hover:bg-danger/10"
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
+          {specials.isError && (
+            <ErrorState message={apiErrorMessage(specials.error)} onRetry={specials.refetch} />
           )}
+          {specials.data?.overrides.length === 0 && (
+            <p className="panel p-6 text-sm text-subtle">
+              No special prices yet. Every hour costs the normal price.
+            </p>
+          )}
+          {specials.data?.overrides.length > 0 && (
+            <ul className="panel">
+              {specials.data.overrides.map((special) => (
+                <li
+                  key={special.id}
+                  className="flex items-center gap-4 border-b border-line px-5 py-3 last:border-0"
+                >
+                  <p className="min-w-0 flex-1 text-sm">{whenOf(special)}</p>
+                  <p className="font-medium tabular-nums text-gold">
+                    {special.price > 0 && '+'}
+                    {naira(special.price)}
+                  </p>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingPrice(special)}
+                      aria-label={`Change the price for ${whenOf(special)}`}
+                      className="rounded-sm border border-line p-2 text-subtle transition-colors hover:border-line-strong hover:text-cream"
+                    >
+                      <Edit2 size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeletingPrice(special)}
+                      aria-label={`Delete the price for ${whenOf(special)}`}
+                      className="rounded-sm border border-danger/30 p-2 text-danger transition-colors hover:bg-danger/10"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-4 text-[13px] text-subtle">
+            Bookings already made keep their price, also when the client moves to another hour.
+          </p>
+
+          <Modal
+            open={Boolean(editingPrice)}
+            onClose={() => setEditingPrice(null)}
+            title="Change special price"
+            size="sm"
+          >
+            <form onSubmit={changePrice}>
+              <p className="mb-5 text-sm">{editingPrice && whenOf(editingPrice)}</p>
+              <label className="input-label" htmlFor="newPrice">
+                Amount to add (₦)
+              </label>
+              <input
+                id="newPrice"
+                name="price"
+                type="number"
+                step="any"
+                required
+                defaultValue={editingPrice?.price}
+                className="input-field"
+              />
+              <div className="mt-8 flex justify-end gap-3">
+                <button type="button" onClick={() => setEditingPrice(null)} className="btn btn-ghost btn-sm">
+                  Cancel
+                </button>
+                <button type="submit" disabled={savePrice.isPending} className="btn btn-gold btn-sm">
+                  {savePrice.isPending ? <Spinner /> : 'Save'}
+                </button>
+              </div>
+            </form>
+          </Modal>
+
+          <ConfirmDialog
+            open={Boolean(deletingPrice)}
+            onCancel={() => setDeletingPrice(null)}
+            onConfirm={() => deletePrice.mutate(deletingPrice.id)}
+            busy={deletePrice.isPending}
+            destructive
+            title="Delete special price?"
+            confirmLabel="Delete"
+            message={`${deletingPrice && whenOf(deletingPrice)} will cost the normal price again.`}
+          />
         </div>
       )}
     </div>

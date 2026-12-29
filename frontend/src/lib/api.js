@@ -150,7 +150,7 @@ export const availabilityAPI = {
   getBlocked: () => get('/availability/blocked'),
   addBlocked: (data) => post('/availability/blocked', data),
   removeBlocked: (id) => del(`/availability/blocked/${id}`),
-  getPriceOverrides: (date) => get(`/availability/price-overrides/${date}`),
+  getPriceOverrides: () => get('/availability/price-overrides'),
   setPriceOverride: (data) => post('/availability/price-overrides', data),
   deletePriceOverride: (id) => del(`/availability/price-overrides/${id}`),
 }

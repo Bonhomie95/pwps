@@ -243,7 +243,7 @@ is what Render's health check uses.
 | Gallery      | `GET /gallery/categories`, `/gallery/featured`, `/gallery/category/:slug` | `POST /gallery/upload`, category + media CRUD            |
 | Blog         | `GET /blog`, `/blog/tags`, `/blog/:slug`                         | `GET /blog/admin/all`, `POST/PUT/DELETE /blog`                   |
 | Inquiries    | `POST /inquiries`                                                | `GET /inquiries`, `PUT /inquiries/:id/read`                      |
-| Availability | `GET /availability/hours`, `/availability/blocked`               | working hours, blocked dates, slot price overrides               |
+| Availability | `GET /availability/hours`, `/availability/blocked`               | working hours, blocked dates, special prices (`/price-overrides`) |
 | Admin        | `GET /admin/public-settings`                                     | `GET /admin/dashboard`, `/admin/performance`, `GET/PUT /admin/settings` |
 
 ---
@@ -261,9 +261,13 @@ is what Render's health check uses.
   cheapest first. `POST /bookings` takes a `packageId`, required when the service
   has packages, and the booking keeps its own copy, so later edits never change
   past bookings.
-- A package's price replaces the base price and any slot override. Its coverage
-  hours set the end time clients see; the booking still holds only its one-hour
-  start slot.
+- A package's price replaces the base price. Its coverage hours set the end time
+  clients see; the booking still holds only its one-hour start slot.
+- **Special prices** (`SlotPriceOverride`) add an amount to one hour on one day, for
+  every service and package; below zero they are a discount. A booking keeps it among
+  its extras as "Peak time" or "Off-peak discount", also after it moves to another hour.
+- A service nobody has booked is deleted for good. One with bookings is only hidden,
+  because they point at it.
 - Bookings keep a copy of their **extras** and a list of **payments** the studio
   records by hand. There is no online payment: the client's booking page opens
   WhatsApp with the booking filled in, and the studio answers with its bank details.
@@ -289,7 +293,7 @@ is what Render's health check uses.
 ✅ Private photo galleries for clients: link + access code, closing date, downloads
 ✅ FAQ and policy pages the studio writes in Admin → FAQ & policies
 ✅ Packages per service (price, edited pictures, outfits, coverage hours, benefits) to compare and book
-✅ Service pricing with per-slot overrides for services without packages
+✅ Special prices for busy or quiet hours, on top of any service or package
 ✅ Animated homepage hero that ends on the first featured model photo (Admin → Gallery → star)
 ✅ Email + WhatsApp notifications on booking and inquiry
 ✅ Admin: daily schedule, payments, revenue, photo links, gallery uploads, services, extras, blog, inquiries, availability, settings
