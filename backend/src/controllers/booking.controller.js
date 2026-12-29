@@ -266,15 +266,16 @@ const findBooking = async (id) => {
   return booking
 }
 
-// ─── ADMIN: UPDATE STATUS ────────────────────────────────────────────────────
+// ─── ADMIN: UPDATE STATUS, NOTES OR TOTAL ────────────────────────────────────
 export const adminUpdateBookingStatus = asyncHandler(async (req, res) => {
-  const { status, adminNotes } = req.body
+  const { status, adminNotes, totalPrice } = req.body
   const booking = await findBooking(req.params.id)
 
   // Only confirmed bookings hold their hour, so one coming back has to win it again.
   const returning = status === 'CONFIRMED' && booking.status !== 'CONFIRMED'
   if (status !== undefined) booking.status = status
   if (adminNotes !== undefined) booking.adminNotes = adminNotes
+  if (totalPrice !== undefined) booking.totalPrice = totalPrice
 
   if (returning) {
     await saveInSlot(booking, { studioShoot: booking.service?.isStudioShoot, byStudio: true })

@@ -65,6 +65,14 @@ export default function BookingDetails({ booking, onChange, onClose }) {
     )
   }
 
+  const saveTotal = (event) => {
+    event.preventDefault()
+    const totalPrice = new FormData(event.currentTarget).get('totalPrice')
+    save.mutate(() => bookingAPI.adminUpdate(booking.id, { totalPrice }), {
+      onSuccess: (result) => toast.success(`Total is now ${naira(result.booking.totalPrice)}`),
+    })
+  }
+
   const saveNotes = (event) => {
     event.preventDefault()
     const adminNotes = new FormData(event.currentTarget).get('adminNotes')
@@ -176,6 +184,37 @@ export default function BookingDetails({ booking, onChange, onClose }) {
             ))}
           </dl>
 
+          <details className="mt-1">
+            <summary className="inline-block cursor-pointer py-2 text-gold underline-offset-4 hover:underline">
+              Change the total
+            </summary>
+            <form onSubmit={saveTotal} className="mt-2">
+              <label className="input-label" htmlFor="totalPrice">
+                New total (₦)
+              </label>
+              <div className="flex gap-3">
+                <input
+                  id="totalPrice"
+                  name="totalPrice"
+                  type="number"
+                  min={0}
+                  step="any"
+                  required
+                  defaultValue={booking.totalPrice}
+                  aria-describedby="totalPrice-hint"
+                  className="input-field"
+                />
+                <button type="submit" disabled={save.isPending} className="btn btn-ghost btn-sm min-h-11 shrink-0">
+                  Save total
+                </button>
+              </div>
+              <p id="totalPrice-hint" className="mt-2 text-[13px] text-subtle">
+                For a discount, or something added after booking. The client’s page shows the new
+                total, but they get no message about it.
+              </p>
+            </form>
+          </details>
+
           <ul className="mt-3">
             {booking.payments.map((payment) => (
               <li key={payment.id} className="border-b border-line py-3">
@@ -224,8 +263,12 @@ export default function BookingDetails({ booking, onChange, onClose }) {
             ))}
           </ul>
 
-          {/* Keyed, so each recorded payment leaves a fresh form for the next one. */}
-          <form key={booking.payments.length} onSubmit={recordPayment} className="mt-5 grid gap-4">
+          {/* Keyed, so a recorded payment or a new total leaves a fresh form with what is left. */}
+          <form
+            key={`${booking.payments.length}-${booking.totalPrice}`}
+            onSubmit={recordPayment}
+            className="mt-5 grid gap-4"
+          >
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label className="input-label" htmlFor="amount">

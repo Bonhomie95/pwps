@@ -88,6 +88,7 @@ router.put(
     param('id').isMongoId(),
     body('status').optional().isIn(BOOKING_STATUSES).withMessage('Unknown status'),
     body('adminNotes').optional({ values: 'null' }).isLength({ max: 2000 }),
+    body('totalPrice').optional().isFloat({ min: 0, max: 1_000_000_000 }).toFloat().withMessage('Enter the new total'),
   ],
   validate,
   adminUpdateBookingStatus,

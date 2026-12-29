@@ -216,6 +216,22 @@ check('the client sees how much is paid', () => assert.equal(r.body.booking.amou
 r = await call('DELETE', `/bookings/admin/${withExtras.id}/payments/${paymentId}`, { token: admin })
 check('a payment entered by mistake can be removed', () => assert.equal(r.body.booking.amountPaid, 45000))
 
+// ── Changing the total ───────────────────────────────────────────────────────
+const setTotal = (totalPrice, token = admin) =>
+  call('PUT', `/bookings/admin/${withExtras.id}/status`, { token, body: { totalPrice } })
+r = await setTotal(1, ada)
+check('a client cannot change a total', () => assert.equal(r.status, 403))
+const refused = [await setTotal(-1), await setTotal(''), await setTotal('free')]
+check('a total has to be a number, 0 or more', () => assert.equal(statuses(refused, 422), 3))
+r = await setTotal('60500')
+check('the studio can change it, and nothing else about the booking', () => {
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  const { status, extras, startTime, amountPaid } = r.body.booking
+  assert.deepEqual([status, extras.length, startTime, amountPaid], ['CONFIRMED', 2, '09:00', 45000])
+})
+r = await call('GET', `/bookings/ref/${withExtras.bookingRef}`)
+check('the client sees the new total', () => assert.equal(r.body.booking.totalPrice, 60500))
+
 // ── Revenue ──────────────────────────────────────────────────────────────────
 const lastYear = addUTCDays(today, -365)
 await Booking.create([
